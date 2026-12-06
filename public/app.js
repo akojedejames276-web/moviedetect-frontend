@@ -43,7 +43,7 @@ const state = {
   language:load('language','en'),currency:load('currency','USD'),country:load('country',initialCountry()),
   saved:load('saved',[]), reminder:load('reminder',[]),progress:{},offline:!navigator.onLine,
   user:await fetch('/api/auth/me').then(response=>response.json()).then(data=>data.user).catch(()=>null),
-  clue:'', matches:null, followUp:'', engine:'', memberships:[], payments:[], hero:0, filter:'All', category:'All', eventStatus:'Upcoming'
+  clue:'', matches:null, followUp:'', engine:'', memberships:[], payments:[], recommendations:[], hero:0, filter:'All', category:'All', eventStatus:'Upcoming'
 };
 const features = [
   {id:'avatar', image:'avatar-backdrop'},
@@ -148,6 +148,7 @@ function guestProgress(){
 }
 function resetViewer(){
   state.progress=guestProgress();
+  state.recommendations=[];
   state.reminder=load('reminder',[]);
   state.language=load('language','en');
   state.country=load('country',initialCountry());
@@ -267,9 +268,9 @@ function renderChrome() {
   updateConnection();
   document.querySelector('#header').innerHTML = '<div class="header-inner">'+brand()+
     '<nav aria-label="Main navigation">'+routes.map((path,i)=>'<a href="'+path+'" data-nav '+(route()===path?'aria-current="page"':'')+'>'+t(routeNames[i])+'</a>').join('')+'</nav>'+
-    '<div class="header-actions">'+(appInstalled()?'':'<button type="button" class="icon-button header-install" data-action="install" title="Install MovieDetect" aria-label="Install MovieDetect">'+icon('download')+'</button>')+'<button type="button" class="icon-button" data-action="settings" aria-label="'+t('Language and currency')+'">'+icon('globe')+'</button><button type="button" class="button outline button-small" data-action="plans" aria-haspopup="dialog">'+t('Plans')+'</button>'+(state.user?'<a href="/profile" data-nav class="button button-small">Profile</a>':'<a href="/signin" data-nav class="sign-link">Sign In</a><a href="/signup" data-nav class="button button-small">Get Started</a>')+'<button type="button" class="icon-button mobile-menu" data-action="mobile-menu" aria-label="Open navigation">'+icon('menu')+'</button></div></div>';
-  document.querySelector('#footer').innerHTML = '<section class="footer-help"><h2>Need Help?</h2><p>Use support and pricing when you need account help, subscription changes, or provider setup guidance.</p><div><a href="/contact" data-nav class="button button-small">Contact Support</a><button type="button" data-action="plans" class="button outline button-small">View Plans</button></div></section>'+
-    '<div class="footer-inner footer-links">'+Object.entries(footerGroups).map(([group,links])=>'<section><h2>'+group+'</h2>'+links.map(([label,path])=>path==='/pricing'?'<button type="button" class="plain footer-plan" data-action="plans">'+label+'</button>':'<a href="'+path+'" data-nav>'+label+'</a>').join('')+'</section>').join('')+'</div>'+
+    '<div class="header-actions">'+(appInstalled()?'':'<button type="button" class="icon-button header-install" data-action="install" title="Install MovieDetect" aria-label="Install MovieDetect">'+icon('download')+'</button>')+'<button type="button" class="icon-button" data-action="settings" aria-label="'+t('Language and currency')+'">'+icon('globe')+'</button><button type="button" class="button outline button-small" data-action="plans" aria-haspopup="dialog">'+t('Plans')+'</button>'+(state.user?'<button type="button" class="button button-small" data-action="profile" aria-haspopup="dialog">Profile</button>':'<a href="/signin" data-nav class="sign-link">Sign In</a><a href="/signup" data-nav class="button button-small">Get Started</a>')+'<button type="button" class="icon-button mobile-menu" data-action="mobile-menu" aria-label="Open navigation">'+icon('menu')+'</button></div></div>';
+  document.querySelector('#footer').innerHTML = '<section class="footer-help"><h2>Need Help?</h2><p>Use support and pricing when you need account help, subscription changes, or provider setup guidance.</p><div><button type="button" data-action="support" class="button button-small">Contact Support</button><button type="button" data-action="plans" class="button outline button-small">View Plans</button></div></section>'+
+    '<div class="footer-inner footer-links">'+Object.entries(footerGroups).map(([group,links])=>'<section><h2>'+group+'</h2>'+links.map(([label,path])=>path==='/profile'&&state.user?'<button type="button" class="plain footer-plan" data-action="profile">'+label+'</button>':path==='/contact'?'<button type="button" class="plain footer-plan" data-action="support">'+label+'</button>':path==='/pricing'?'<button type="button" class="plain footer-plan" data-action="plans">'+label+'</button>':'<a href="'+path+'" data-nav>'+label+'</a>').join('')+'</section>').join('')+'</div>'+
     '<div class="footer-inner footer-base">'+brand()+'<small>© '+new Date().getFullYear()+' MovieDetect. All rights reserved.</small><button class="plain" type="button" data-action="settings">'+icon('globe')+' '+t('Language and currency')+'</button>'+
     installButton()+'</div><button type="button" class="button ask-ai" data-action="assistant">✦ Ask AI</button>';
 }
@@ -283,7 +284,7 @@ function syncHeroOverlays(){
     overlay.hidden=dismissedHeroOverlays.has(overlay.dataset.heroOverlay);
     overlay.querySelector('.hero-dismiss').hidden=!heroPlayback.playing;
   });
-  document.querySelector('#featured')?.classList.toggle('hero-unobstructed',dismissedHeroOverlays.size===2);
+  document.querySelector('#featured')?.classList.toggle('hero-unobstructed',Boolean(document.querySelector('.hero-search'))&&dismissedHeroOverlays.size===2);
 }
 function detectBox(onHome=false) {
   const input = onHome
@@ -296,7 +297,14 @@ function detectBox(onHome=false) {
     '<div class="search-input"><label class="sr-only" for="clue">'+t('Detect')+'</label>'+input+'<button class="button" type="submit">'+(onHome?'':icon('search')+' ')+t('Detect')+'</button></div></form>'+
     (onHome?'':'<div class="examples"><span>Try a clue</span><button data-action="example" data-value="red pill or blue pill">“red pill or blue pill”</button><button data-action="example" data-value="giant sandworms on a desert planet">“giant sandworms”</button></div>')+'</section>';
 }
-function featuredTitle() { return titleById(features[state.hero].id); }
+const catalogFeatures={
+  '/movies':[{id:'maverick',image:'maverick-backdrop'},{id:'dune',image:'dune-backdrop'}],
+  '/tv-shows':[{id:'severance',image:'severance'}]
+};
+function heroFeatures(){return catalogFeatures[route()]||features;}
+function currentFeature(){const list=heroFeatures();return list[state.hero%list.length];}
+function featuredTitle(){return titleById(currentFeature().id);}
+
 function playerUrl(title,expanded=false,inline=false) {
   const params=new URLSearchParams({
     autoplay:expanded || inline || heroPlayback.playing ? '1':'0', controls:expanded?'1':'0',
@@ -307,7 +315,7 @@ function playerUrl(title,expanded=false,inline=false) {
   return playerOrigin+'/embed/'+title.trailer+'?'+params;
 }
 function heroVisual() {
-  const feature=features[state.hero];
+  const feature=currentFeature();
   const title=featuredTitle();
   return '<div class="hero-visual" style="--art:url('+artwork(feature.image)+')" aria-hidden="true">'+
     (!heroPlayback.expanded?'<iframe id="hero-player" tabindex="-1" title="Background trailer" src="'+escape(playerUrl(title))+'" allow="autoplay; encrypted-media" referrerpolicy="strict-origin-when-cross-origin"></iframe>':'')+
@@ -327,9 +335,10 @@ function heroControls() {
     '<button type="button" class="icon-button" data-action="hero-mute" title="'+audio+'" aria-label="'+audio+'">'+icon(heroPlayback.muted?'mute':'volume')+'</button>'+
     '<button type="button" class="icon-button" data-action="hero-expand" title="Expand trailer" aria-label="Expand trailer">'+icon('expand')+'</button></div>';
 }
-function hero() {
-  return '<section id="featured" class="home-hero">'+heroVisual()+'<div class="hero-shade"></div>'+
-    detectBox(true)+'<div class="hero-overlays">'+heroTitle()+heroControls()+'</div></section>';
+function hero(catalogHeading=''){
+  const content=catalogHeading?'<div class="catalog-feature-heading"><h1>'+catalogHeading+'</h1></div>':detectBox(true);
+  return '<section id="featured" class="home-hero'+(catalogHeading?' catalog-feature':'')+'">'+heroVisual()+'<div class="hero-shade"></div>'+
+    content+'<div class="hero-overlays">'+heroTitle()+heroControls()+'</div></section>';
 }
 function refreshHero(parts=['.hero-visual','.hero-title-overlay','.hero-controls']) {
   const renderPart={'.hero-visual':heroVisual,'.hero-title-overlay':heroTitle,'.hero-controls':heroControls};
@@ -364,9 +373,9 @@ window.addEventListener('message',event=>{
 });
 function scheduleHero() {
   clearTimeout(heroPlayback.timer);
-  if(route()!=='/' || !heroPlayback.playing || heroPlayback.expanded || inlinePreview || dialog.open || document.hidden) return;
+  if(!document.querySelector('#featured') || heroFeatures().length<2 || !heroPlayback.playing || heroPlayback.expanded || inlinePreview || dialog.open || document.hidden) return;
   heroPlayback.timer=setTimeout(()=>{
-    state.hero=(state.hero+1)%features.length;
+    state.hero=(state.hero+1)%heroFeatures().length;
     refreshHero(['.hero-visual','.hero-title-overlay']);
     scheduleHero();
   },11000);
@@ -599,18 +608,23 @@ function homeEvents(){
 }
 function watch(kind='all') {
   const items=kind==='tv'?shows:kind==='movie'?movies:titles;
-  const filters=['All',...new Set(items.map(title=>title.genre)),...(kind==='tv'?[]:['Playable sample'])];
+  const filters=['All',...[...new Set(items.flatMap(title=>title.genres||[title.genre]))].sort(),...(kind==='tv'?[]:['Playable sample'])];
   const active=filters.includes(state.filter)?state.filter:'All';
-  const year=new URLSearchParams(location.search).get('year') || '';
-  const query=new URLSearchParams(location.search).get('q') || '';
-  const rating=new URLSearchParams(location.search).get('rating') || '';
-  const genre=new URLSearchParams(location.search).get('genre');
-  const free=new URLSearchParams(location.search).get('free')==='1';
+  const params=new URLSearchParams(location.search);
+  const year=params.get('year')||'';
+  const query=params.get('q')||'';
+  const rating=params.get('rating')||'';
+  const genre=params.get('genre');
+  const production=params.get('country')||'';
+  const free=params.get('free')==='1';
+  const countryNames=new Intl.DisplayNames(state.language,{type:'region'});
+  const countryOptions=[...new Set(items.flatMap(title=>title.productionCountries||[]))]
+    .sort((a,b)=>countryNames.of(a).localeCompare(countryNames.of(b),state.language));
   const selected=items.filter(title=>(active==='All'||title.genre===active||(title.sample&&active==='Playable sample')) &&
     (!genre||title.genre===genre||title.genres?.includes(genre)) && (!year||title.year===Number(year)) && (!rating||(title.rating||0)>=Number(rating)) &&
-    (!free||title.sample||title.freeProvider?.market===state.country) && (!query||[title.title,title.description,title.genre,title.cast].join(' ').toLowerCase().includes(query.toLowerCase())));
+    (!production||title.productionCountries?.includes(production))&&(!free||title.sample||title.freeProvider?.market===state.country) && (!query||[title.title,title.description,title.genre,title.cast,title.clues,...(title.productionCountries||[]).flatMap(code=>[code,countryNames.of(code)])].join(' ').toLowerCase().includes(query.toLowerCase())));
   const options=(values,current)=>values.map(value=>'<option '+(value===current?'selected':'')+'>'+value+'</option>').join('');
-  const browseShelves=active==='All' && !genre && !query && !year && !rating && !free;
+  const browseShelves=active==='All' && !genre && !query && !year && !rating && !production && !free;
   const catalogContent=kind==='tv' && browseShelves
     ? shelf('Trending TV Shows',trendingShows,'/tv-shows',{id:'trending-shows'})+
       shelf('New Releases',newestShows.slice(0,9),'/tv-shows',{id:'new-shows'})+
@@ -625,15 +639,25 @@ function watch(kind='all') {
     : '<section class="section catalog-results">'+(selected.length?cards(selected):'<p class="empty">No titles match these filters. Try another search.</p>')+'</section>';
   const heading=free?'Watch Free':kind==='tv'?'TV Shows':kind==='movie'?'Discover Movies':t('Explore the catalog');
   const intro=kind==='tv'?'Find series by title, story clues, mood, and watch interest.':'Search movie titles and clues, then open trailers and available watch options.';
-  return '<section class="catalog-hero '+(kind==='tv'?'catalog-tv':'')+'"><div class="page-heading reference-intro"><h1>'+heading+'</h1><p>'+intro+'</p>'+
+  const featured=kind!=='all'?hero(heading):'';
+  return featured+'<section class="catalog-hero '+(kind==='tv'?'catalog-tv':'')+'"><div class="page-heading reference-intro">'+
+    (featured?'':'<h1>'+heading+'</h1>')+'<p>'+intro+'</p>'+
     (kind==='movie'?'<p class="catalog-spotlight">Trending now: <button type="button" class="plain" data-action="title" data-value="blade">Blade Runner 2049</button></p>':'')+'</div><div class="section catalog-controls">'+
     '<form id="catalog-search" class="catalog-search"><div class="catalog-query"><input name="q" type="search" aria-label="Search catalog" placeholder="'+(kind==='tv'?'Filter loaded TV shows…':'Describe a scene, title, actor, or mood…')+'" value="'+escape(query)+'"><button class="button">'+icon('search')+' Search</button></div>'+
     '<div class="catalog-selects"><select name="genre" aria-label="Genre"><option value="">All Genres</option>'+options(filters.filter(value=>value!=='All' && value!=='Playable sample'),genre || (active==='All'?'':active))+'</select>'+
     '<select name="year" aria-label="Year"><option value="">All Years</option>'+options([...new Set(items.map(title=>String(title.year)))].sort().reverse(),year)+'</select>'+
-    '<select name="rating" aria-label="Minimum rating"><option value="">All Ratings</option>'+options(['6','7','8','9'],rating)+'</select></div></form>'+
+    '<select name="rating" aria-label="Minimum rating"><option value="">All Ratings</option>'+options(['1','2','3','4','5','6','7','8','9'],rating)+'</select>'+
+    '<select name="country" aria-label="Production country"><option value="">All Countries</option>'+countryOptions.map(code=>'<option value="'+code+'" '+(production===code?'selected':'')+'>'+escape(countryNames.of(code))+'</option>').join('')+'</select>'+
+    '<button type="submit" class="button outline">Apply filters</button></div></form>'+
     (kind==='all'?'<div class="tabs"><button data-action="filter" data-value="Playable sample" aria-pressed="'+(active==='Playable sample')+'">Playable sample</button></div>':'')+
-    (query||genre||year||rating||free?'<a class="inline-link clear-catalog" data-nav href="'+route()+'">Clear search and filters</a>':'')+
-    '</div></section>'+catalogContent;
+    (query||genre||year||rating||production||free?'<a class="inline-link clear-catalog" data-nav href="'+route()+'">Clear search and filters</a>':'')+
+    '</div></section>'+catalogContent+(state.user&&browseShelves?recommendationSection(kind):'');
+}
+
+function recommendationSection(kind){
+  const selected=state.recommendations.map(titleById).filter(title=>title&&(kind==='all'||(kind==='tv')===(title.type==='tv')));
+  return '<section class="section"><div class="section-head"><h2>For You</h2><button class="button outline" data-action="recommendations">'+(capabilities.ai?'Get AI recommendations':'Get recommendations')+'</button></div>'+
+    (selected.length?cards(selected,{featured:true}):'<p>Get suggestions based on the titles you’ve watched.'+(capabilities.ai?' Your title history helps generate the suggestions.':'')+'</p>')+'</section>';
 }
 
 function genres() {
@@ -720,22 +744,24 @@ function authPage(signup=false) {
 }
 function profile() {
  if(!state.user)return '<section class="page-heading"><h1>Profile</h1><p>Sign in to manage your account and watchlist.</p><a class="button" href="/signin" data-nav>Sign In</a></section>';
- const membershipCards=state.memberships.map(member=>'<article class="plan-card"><h3>'+member.plan+(member.sandbox?' · Test':'')+'</h3><p>'+member.paid+' of '+member.steps+' payments complete'+(member.active?' · Active':'')+'</p>'+
-  (member.active?'<p>Access through '+formatDate(member.accessUntil)+'</p>':'')+
-  (member.nextDue?'<p>'+formatMoney(member.amountDue,member.currency)+' due '+formatDate(member.nextDue)+'</p>':'')+
+ const membershipCards=state.memberships.map(member=>'<article class="plan-card"><h3>'+member.plan+(member.sandbox?' · Test':'')+'</h3><p>'+member.paid+' of '+member.steps+' payments complete'+(member.expired?' · Ended':member.paused?' · Paused':member.active?' · Active':'')+'</p>'+
+  (member.paid?'<p>Paid through '+formatDate(member.accessUntil)+'</p>':'')+
+  (member.nextDue&&!member.expired&&!member.paused?'<p>'+formatMoney(member.amountDue,member.currency)+' due '+formatDate(member.nextDue)+'</p>':'')+
+  (member.canPause?'<button type="button" class="button outline" data-action="membership-pause" data-value="'+escape(member.id)+'" data-paused="'+String(member.paused)+'">'+(member.paused?'Resume membership':'Pause membership')+'</button>':'')+
   (member.canPay?'<button class="button" data-action="pay-installment" data-value="'+member.id+'">Pay installment</button>':'')+'</article>').join('');
  const payment=new URLSearchParams(location.search).get('payment');
  const user=state.user;
  const avatar=user.avatar?'<img class="profile-avatar" alt="" src="'+escape(user.avatar)+'">':
    '<span class="profile-avatar" aria-hidden="true">'+escape(Array.from(user.name)[0]?.toUpperCase()||'?')+'</span>';
- const due=user.installmentReminders?state.memberships.find(member=>member.nextDue&&!member.sandbox&&Date.parse(member.nextDue)-Date.now()<=7*86400000&&
+ const due=user.installmentReminders?state.memberships.find(member=>!member.paused&&!member.expired&&member.nextDue&&!member.sandbox&&Date.parse(member.nextDue)-Date.now()<=7*86400000&&
    (member.canPay||Date.parse(member.nextDue)>Date.now())):null;
  const payments=state.payments.map(record=>'<li><span><strong>'+escape(record.plan)+'</strong>'+
    (record.installment?' · Installment '+record.installment:'')+'<small>'+(record.paidAt?formatDate(record.paidAt):'Date unavailable')+
    ' · '+(record.sandbox?'Test payment':'Paid')+'</small></span><div><strong>'+formatMoney(record.amount,record.currency)+'</strong>'+
    (record.receipt?'<button type="button" class="plain inline-link" data-action="receipt" data-value="'+escape(record.receipt)+'">Receipt</button>':'')+'</div></li>').join('');
- return '<section class="page-heading profile-heading">'+avatar+'<div><h1>Profile</h1><p>'+escape(user.name)+' · '+escape(user.email)+'</p></div>'+
- (payment==='return'?'<p>Payment status updates after the provider confirms it. Refresh to check again.</p>':'')+
+ const current=state.memberships.filter(member=>member.active&&!member.sandbox).map(member=>member.plan).join(' + ')||'Free';
+ return '<section class="page-heading profile-heading">'+avatar+'<div><h1>Profile</h1><p>'+escape(user.name)+' · '+escape(user.email)+'</p><p>Current plan: '+escape(current)+'</p></div>'+
+ (payment==='return'?'<p>Payment status updates after the provider confirms it. Refresh to check again.</p>':payment==='method-return'?'<p>Returned from Stripe payment settings.</p>':'')+
  '</section><section class="section page-actions"><a class="button outline" href="/watchlist" data-nav>Watchlist</a><button class="button outline" data-action="plans">Plans</button><button class="button outline" data-action="settings">Language and currency</button><button class="button" data-action="signout">Sign out</button></section>'+
  '<section class="section profile-grid"><form id="profile-form" class="stack-form"><h2>Account settings</h2>'+
  '<label>Display name<input name="name" value="'+escape(user.name)+'" required maxlength="100" autocomplete="name"></label>'+
@@ -747,9 +773,14 @@ function profile() {
  '<article class="profile-panel"><h2>Email verification</h2><p>'+escape(user.email)+'</p><p>'+(user.emailVerified?'Verified':'Awaiting verification')+'</p>'+
  (!user.emailVerified?(capabilities.email?'<button class="button outline" data-action="verify-email-request">Send verification link</button>':'<p>Verification email is currently unavailable.</p>'):'')+
  '<p><a class="inline-link" href="/forgot-password" data-nav>Reset password</a></p></article></section>'+
- '<section class="section"><h2>Billing</h2>'+(due?'<p class="billing-reminder" role="status">Installment reminder · '+formatMoney(due.amountDue,due.currency)+' due '+formatDate(due.nextDue)+'</p>':'')+
+ '<section class="section profile-billing"><h2>Billing</h2><p>Pausing suspends premium access and installment payments. The original paid period keeps running.</p>'+
+ (capabilities.hostedPayments?'<button type="button" class="button outline" data-action="payment-method">Add a payment card through Stripe</button>':'<p>Payment cards become available once Stripe is configured.</p>')+(due?'<p class="billing-reminder" role="status">Installment reminder · '+formatMoney(due.amountDue,due.currency)+' due '+formatDate(due.nextDue)+'</p>':'')+
  '<h3>Memberships</h3>'+(membershipCards?'<div class="plan-grid">'+membershipCards+'</div>':'<p class="empty">No memberships yet.</p>')+
  '<h3>Payment history</h3>'+(payments?'<ul class="payment-history">'+payments+'</ul>':'<p class="empty">No payments recorded.</p>')+'</section>';
+}
+function showProfile(){
+  if(!state.user){navigate('/signin?redirect=%2Fprofile');return;}
+  show(profile(),'profile');
 }
 function verifyEmail(){
   const token=location.hash.slice(1);
@@ -777,11 +808,50 @@ function information(path) {
  return '<section class="reference-band info-banner"><div class="page-heading"><h1>'+heading+'</h1><p>'+intro+'</p><a class="button button-small" href="/contact" data-nav>Contact Support</a></div></section>'+
  '<section class="section info-list">'+sections.map(([title,body])=>'<article><h2>'+title+'</h2><p>'+body+'</p></article>').join('')+'</section>';
 }
-function contact() {
- const links=[['Help Center & FAQ','/help'],['System Status','/status'],['Privacy Policy','/privacy'],['Terms of Service','/terms']];
- return '<section class="reference-band info-banner"><div class="page-heading reference-intro"><h1>Contact Support</h1><p>'+(capabilities.supportEmail?'Send a question, billing issue, or search problem and we’ll reply by email.':'Send a question, billing issue, or search problem. Messages are stored in this preview.')+'</p></div></section>'+
- '<section class="section reference-contact"><form id="contact-form" class="stack-form"><h2>Send a message</h2><div class="contact-fields"><label>Name<input name="name" maxlength="100" placeholder="Your full name" required></label><label>Email<input name="email" maxlength="254" type="email" placeholder="you@example.com" required></label></div><label>Subject<input name="subject" maxlength="150" placeholder="What do you need help with?" required></label><label>Message<textarea name="message" maxlength="4000" placeholder="Describe the issue you need help with." required rows="5"></textarea></label><p role="status" class="form-status"></p><button class="button">Send message</button></form>'+
- '<aside><article><h2>Support Scope</h2><p>Use this form for search failures, billing problems, account access, or feedback about identification results.</p></article><article><h2>Helpful links</h2>'+links.map(([label,path])=>'<a href="'+path+'" data-nav>'+label+' '+icon('arrow')+'</a>').join('')+'</article></aside></section>';
+function supportLinks(){
+  const links=Object.entries(capabilities.supportChannels||{});
+  return links.length?'<div class="page-actions">'+links.map(([name,url])=>
+    '<a class="button outline" href="'+escape(url)+'" target="_blank" rel="noopener">'+escape(name)+'</a>').join('')+'</div>':'';
+}
+function supportForm(){
+  return '<form id="contact-form" class="stack-form"><h2>Send a message</h2>'+
+    '<label>Name<input name="name" autocomplete="name" maxlength="100" value="'+escape(state.user?.name||'')+'"></label>'+
+    '<label>Email<input name="email" autocomplete="email" maxlength="254" type="email" required value="'+escape(state.user?.email||'')+'"></label>'+
+    '<label>Subject<input name="subject" maxlength="150" required></label>'+
+    '<label>Message<textarea name="message" maxlength="4000" required rows="5"></textarea></label>'+
+    '<p role="status" class="form-status"></p><button class="button" type="submit">Send message</button></form>';
+}
+function supportPopup(){
+  show('<section class="support-panel"><h2>MovieDetect Support</h2>'+
+    '<p>Ask the support assistant a question or send a message to the team.</p>'+
+    '<section class="support-chat"><h3>Support assistant</h3><div class="assistant-messages" role="log" aria-label="Support conversation"></div>'+
+    '<form id="support-chat-form"><label>Your question<input name="question" required maxlength="500" placeholder="Playback, payments, or your account"></label>'+
+    '<button class="button" type="submit">Send</button></form></section>'+
+    '<details class="support-contact"><summary>Contact the team</summary>'+supportForm()+supportLinks()+'</details>'+
+    '<button type="button" class="button outline" data-action="help-popup">Browse Help &amp; FAQ</button></section>','support');
+}
+function helpContent(){
+  return info['/help'][2].map(([question,answer])=>'<details><summary>'+escape(question)+'</summary><p>'+escape(answer)+'</p></details>').join('');
+}
+function supportAnswer(question){
+  const topics=[
+    [/pause|resume|renew|expire|downgrade/i,'How do I pause my membership?'],
+    [/payment|stripe|receipt|bill|instal|card/i,'How do payments and installments work?'],
+    [/password|reset|recover/i,'How do I reset my password?'],
+    [/verify|login|sign in|account/i,'How do I verify my email?'],
+    [/watch|video|stream|playback|netflix|prime/i,'Why can some titles only be watched through another provider?'],
+    [/install|pwa|offline/i,'How do I install MovieDetect?'],
+    [/search|ai|clue|identify/i,'How does MovieDetect identify a movie?']
+  ];
+  const topic=topics.find(([pattern])=>pattern.test(question))?.[1];
+  return info['/help'][2].find(([label])=>label===topic)?.[1]||'Open Help & FAQ for common topics, or use Contact the team to send us your question.';
+}
+function contact(){
+  return '<section class="reference-band info-banner"><div class="page-heading reference-intro"><h1>Contact Support</h1>'+
+    '<p>Get help with your account, payments, or playback.</p><button type="button" class="button" data-action="support">Open support chat</button>'+
+    '</div></section><section class="section reference-contact">'+supportForm()+
+    '<aside class="profile-panel"><h2>Other ways to get help</h2>'+supportLinks()+
+    '<button type="button" class="button outline" data-action="help-popup">Help &amp; FAQ</button></aside></section>';
 }
 function recovery() {
  const token=route()==='/reset-password'?location.hash.slice(1):'';
@@ -802,13 +872,13 @@ function systemStatus() {
  return '<section class="page-heading"><h1>System Status</h1><p>Current capabilities of the MovieDetect preview.</p><div class="page-actions"><a class="button" href="/api/health">Health Check</a><a class="button outline" href="/contact" data-nav>Contact Support</a></div></section>'+
  '<section class="section event-grid">'+components.map(([name,description])=>'<article class="event-card"><h2>'+name+'</h2><p>'+description+'</p></article>').join('')+'</section>';
 }
-const views = {'/':home,'/detect':()=>detectBox(),'/watch':()=>watch(),'/movies':()=>watch('movie'),'/tv-shows':()=>watch('tv'),'/genres':genres,'/live':live,'/sports':live,'/library':library,'/watchlist':library,'/plans':()=>pricing(),'/pricing':referencePricing,'/profile':profile,'/signin':()=>authPage(),'/signup':()=>authPage(true),'/contact':contact,'/forgot-password':recovery,'/reset-password':recovery,'/verify-email':verifyEmail,'/recover':recovery,'/status':systemStatus};
+const views = {'/':home,'/detect':()=>detectBox(),'/watch':()=>watch(),'/movies':()=>watch('movie'),'/tv-shows':()=>watch('tv'),'/genres':genres,'/live':live,'/sports':live,'/library':library,'/watchlist':library,'/plans':()=>pricing(),'/pricing':referencePricing,'/profile':()=>'<section class="page-heading"><button class="button" data-action="profile">Open account settings</button></section>','/signin':()=>authPage(),'/signup':()=>authPage(true),'/contact':contact,'/forgot-password':recovery,'/reset-password':recovery,'/verify-email':verifyEmail,'/recover':recovery,'/status':systemStatus};
 for (const path of Object.keys(info)) views[path]=()=>information(path);
 function render() {
   const path=route();
   if(!state.user && ['/watchlist','/profile'].includes(path))history.replaceState(null,'','/signin?redirect='+encodeURIComponent(path));
   endPreview({resumeHero:false}); renderChrome(); main.innerHTML = views[route()](); connectHeroPlayer(); syncHeroOverlays(); scheduleHero(); }
-function navigate(path) { document.querySelector('#header').classList.remove('header-hidden'); if (location.pathname+location.search!==path) history.pushState(null,'',path); render(); window.scrollTo(0,0); }
+function navigate(path) { if(route()!==path.split('?')[0])dismissedHeroOverlays.clear(); document.querySelector('#header').classList.remove('header-hidden'); if (location.pathname+location.search!==path) history.pushState(null,'',path); render(); if(route()==='/profile'&&state.user)showProfile(); window.scrollTo(0,0); }
 function show(content,layout='') {
   endPreview({resumeHero:false});
   stopTracking();
@@ -867,14 +937,17 @@ function detail(id,{fromResults=false,scroll=0,focus=''}={}) {
   const matched=fromResults?state.matches?.find(item=>item.id===id):null;
   const archive=title.freeProvider?.market===state.country?title.freeProvider:null;
   const canPlay=playable.includes(id);
+  const official=title.officialProvider;
   const viewing=archive?'Free viewing is listed with an external provider.':canPlay?'Playback is available to eligible viewers in MovieDetect.':title.sample?'This open film preview is available in MovieDetect.':title.trailer?'No verified watch provider is available yet. You can watch the trailer.':'No verified viewing option is available for this title.';
   const resume=resumePosition(id);
-  const action=archive?'<a class="button" href="'+escape(archive.url)+'" target="_blank" rel="noopener">'+icon('play')+' Watch Now</a>':
-    canPlay?'<button type="button" class="button" data-action="detail-stream" data-value="'+id+'">'+icon('play')+' '+(resume?'Resume':'Play')+'</button>':
+  const action=canPlay?'<button type="button" class="button" data-action="detail-stream" data-value="'+id+'">'+icon('play')+' '+(resume?'Resume':id==='bunny'?'Watch full film free':'Watch now')+'</button>':
+    archive?'<a class="button" href="'+escape(archive.url)+'" target="_blank" rel="noopener">'+icon('play')+' Watch on '+escape(archive.name)+'</a>':
     title.sample?'<button type="button" class="button" data-action="detail-sample" data-value="'+id+'">'+icon('play')+' '+(resume?'Resume sample':t('Watch the sample'))+'</button>':
     title.trailer?'<button type="button" class="button" data-action="inline-trailer" data-value="'+id+'">'+icon('play')+' Play Trailer</button>':'';
   const bannerTrailer=title.trailer?'<button type="button" aria-label="Play trailer for '+escape(title.title)+'" class="banner-trailer-play" data-action="inline-trailer" data-value="'+id+'">'+icon('play')+'</button>':'';
   const rating=title.rating?'<div class="catalog-rating"><span>Catalog rating</span><strong><b aria-hidden="true">★</b> '+title.rating+'/10</strong></div>':'<p>No catalog rating available.</p>';
+  const similar=titles.filter(item=>item.id!==id&&item.type===title.type&&(item.genres||[item.genre]).some(genre=>(title.genres||[title.genre]).includes(genre)))
+    .sort((a,b)=>(b.rating||0)-(a.rating||0)).slice(0,5);
   show('<article class="title-screen" data-title="'+id+'"><div class="detail-backdrop" style="--detail-art:url('+artwork(title.backdrop||title.poster||id)+')">'+
     '<div class="detail-media">'+bannerTrailer+'</div><div class="detail-heading"><div><h2>'+escape(title.title)+'</h2>'+titleMeta(title)+'</div>'+
     (matched?confidenceBadge(matched):'')+'</div></div><div class="detail-columns"><div>'+genreTags(title)+
@@ -883,7 +956,9 @@ function detail(id,{fromResults=false,scroll=0,focus=''}={}) {
     (title.trailer?'<p class="detail-trailer-link" hidden><a class="inline-link" href="https://www.youtube.com/watch?v='+title.trailer+'" target="_blank" rel="noopener">Open trailer on YouTube</a></p>':'')+
     '</div><aside><section><h3>Legal Watch Options</h3><p class="watch-note">'+viewing+'</p>'+
     (archive?'<a class="watch-provider" href="'+escape(archive.url)+'" target="_blank" rel="noopener"><span>'+escape(archive.name)+'<small>Free · US listing</small></span>'+icon('arrow')+'</a>':'')+
-    '<div class="regional-providers" data-watch-id="'+id+'"></div></section><section><h3>Ratings &amp; Reviews</h3>'+rating+'</section></aside></div></article>','detail');
+    (official?'<a class="watch-provider" href="'+escape(official.url)+'" target="_blank" rel="noopener"><span>'+escape(official.name)+'<small>Official provider · subscription may apply</small></span>'+icon('arrow')+'</a>':'')+
+    (title.attribution?'<p>'+escape(title.attribution)+' <a class="inline-link" href="https://peach.blender.org/about/" target="_blank" rel="noopener">License</a></p>':'')+
+    '<div class="regional-providers" data-watch-id="'+id+'"></div></section><section><h3>Ratings &amp; Reviews</h3>'+rating+'</section></aside></div>'+(similar.length?'<section class="detail-similar"><h3>Similar titles</h3>'+cards(similar)+'</section>':'')+'</article>','detail');
   if(focus)modal.querySelector('[data-action="'+CSS.escape(focus)+'"]')?.focus({preventScroll:true});
   dialog.scrollTop=scroll;
   if(capabilities.watchProviders)loadWatchOptions(id);
@@ -934,7 +1009,7 @@ async function loadWatchOptions(id){
   }catch{if(element.isConnected)element.textContent='Regional providers are temporarily unavailable.';}
 }
 function play() {
-  show('<h2>Big Buck Bunny</h2><video controls playsinline preload="metadata" src="/sample.mp4" poster="/art/bunny.jpg"></video><p class="subtle">Sample excerpt · © Blender Foundation · <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">CC BY 3.0</a></p>');
+  show('<h2>Big Buck Bunny</h2><video class="full-player" controls playsinline preload="metadata" src="/sample.mp4" poster="/art/bunny.jpg"></video><p class="subtle">Sample excerpt · © Blender Foundation · <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">CC BY 3.0</a></p>');
   trackPlayback(modal.querySelector('video'),'bunny');
 }
 function eventDetail(id) {
@@ -961,14 +1036,14 @@ async function openStream(kind,id) {
     if(!response.ok)throw new Error(data.error);
     const source=data.stream;
     if(source.type==='youtube'){
-      show('<h2>'+escape(title)+'</h2><iframe class="trailer" title="'+escape(title)+'" src="https://www.youtube-nocookie.com/embed/'+source.id+'" allow="autoplay; encrypted-media; fullscreen" allowfullscreen></iframe><a class="inline-link" href="https://www.youtube.com/watch?v='+source.id+'" target="_blank" rel="noopener">Open on YouTube</a>');
+      show('<h2>'+escape(title)+'</h2><iframe class="trailer full-player" title="'+escape(title)+'" src="https://www.youtube-nocookie.com/embed/'+source.id+'" allow="autoplay; encrypted-media; fullscreen" allowfullscreen></iframe><a class="inline-link" href="https://www.youtube.com/watch?v='+source.id+'" target="_blank" rel="noopener">Open on YouTube</a>'+(kind==='title'&&titleById(id)?.attribution?'<p>'+escape(titleById(id).attribution)+'</p>':''),'stream');
       return;
     }
     if(source.type==='provider'){
       show('<h2>'+escape(title)+'</h2><a class="button" href="'+escape(source.url)+'" target="_blank" rel="noopener">Open official provider</a>');
       return;
     }
-    show('<h2>'+escape(title)+'</h2><video controls playsinline preload="metadata" aria-label="'+escape(title)+'"></video><p class="form-status" role="status"></p>');
+    show('<h2>'+escape(title)+'</h2><video class="full-player" controls playsinline preload="metadata" aria-label="'+escape(title)+'"></video><p class="form-status" role="status"></p>','stream');
     slot=modal.firstElementChild;
     const video=modal.querySelector('video');
     const status=modal.querySelector('.form-status');
@@ -1152,10 +1227,44 @@ const actions = {
     }catch(error){announce(error.message,true);}
     finally{button.disabled=false;}
   },
+  profile:showProfile,
+  support:supportPopup,
+  'help-popup':()=>show('<h2>Help &amp; FAQ</h2><div class="faq-list">'+helpContent()+'</div><button type="button" class="button" data-action="support">Open support chat</button>','support'),
+  'membership-pause':async(id,button)=>{
+    button.disabled=true;
+    try{
+      const paused=button.dataset.paused!=='true';
+      await post('/api/billing/pause',{id,paused});
+      await refreshMemberships();
+      showProfile();
+      announce(paused?'Membership paused. Your paid-through date stays the same.':'Membership resumed.');
+    }catch(error){announce(error.message,true);}
+    finally{button.disabled=false;}
+  },
+  'payment-method':async(_,button)=>{
+    button.disabled=true;
+    try{
+      const {url}=await post('/api/billing/payment-method');
+      const destination=new URL(url);
+      if(destination.protocol!=='https:'||destination.hostname!=='checkout.stripe.com')throw new Error('Stripe checkout is unavailable.');
+      location.assign(destination.href);
+    }catch(error){announce(error.message,true);}
+    finally{button.disabled=false;}
+  },
+  recommendations:async(_,button)=>{
+    button.disabled=true;
+    try{
+      const response=await getJson('/api/viewer/recommendations');
+      state.recommendations=response.results;
+      if(state.recommendations.length)render();
+      announce(state.recommendations.length?'Recommendations updated.':'Watch some titles to get personalized recommendations.');
+    }catch(error){announce(error.message,true);}
+    finally{button.disabled=false;}
+  },
   settings, assistant, trailer, plans:()=>show(pricing(true),'plans'),
   'mobile-menu':()=>show('<h2>MovieDetect</h2><div class="mobile-nav-links">'+routes.map((path,i)=>'<a data-nav href="'+path+'">'+t(routeNames[i])+'</a>').join('')+
-    '<button type="button" class="button outline" data-action="settings">'+t('Language and currency')+'</button>'+installButton('plain')+(state.user?'<a data-nav href="/profile">Profile</a>':'<a data-nav href="/signin">Sign In</a><a data-nav href="/signup">Get Started</a>')+'</div>','drawer'), install:installApp, title:id=>detail(id), play, event:eventDetail,
-  signout:async()=>{try{await post('/api/auth/signout');state.user=null;state.memberships=[];state.payments=[];pendingCheckout=null;resetViewer();navigate('/');}catch(error){announce(error.message);}}, close:closePanel,
+    '<button type="button" class="button outline" data-action="settings">'+t('Language and currency')+'</button>'+installButton('plain')+(state.user?'<button type="button" class="button outline" data-action="profile">Profile</button>':'<a data-nav href="/signin">Sign In</a><a data-nav href="/signup">Get Started</a>')+'</div>','drawer'), install:installApp, title:id=>detail(id), play, event:eventDetail,
+  signout:async()=>{try{await post('/api/auth/signout');state.user=null;state.memberships=[];state.payments=[];pendingCheckout=null;resetViewer();if(dialog.open)dialog.close();navigate('/');}catch(error){announce(error.message);}}, close:closePanel,
   mode:useMode,'voice-listen':(_,button)=>listenForClue(button),
   'stream-title':id=>openStream('title',id),'stream-event':id=>openStream('event',id),
   'confirm-quote':(_,button)=>payMembership(activeQuote,button),
@@ -1303,13 +1412,14 @@ document.addEventListener('submit',async event=>{
         if(file?.size)payload.avatar=await profilePicture(file);
         else if(data.has('removeAvatar'))payload.avatar='';
         state.user=(await post('/api/auth/profile',payload)).user;
-        render();
-        main.querySelector('#profile-form .form-status').textContent='Profile saved.';
+        renderChrome();showProfile();
+        modal.querySelector('#profile-form .form-status').textContent='Profile saved.';
       }else{
         await post('/api/auth/verification/confirm',{token:location.hash.slice(1)});
         state.user=(await getJson('/api/auth/me')).user;
         history.replaceState(null,'',state.user?'/profile':'/signin');
         render();
+        if(state.user)showProfile();
         announce('Email verified.');
       }
     }catch(error){status.textContent=error.message;}
@@ -1328,6 +1438,22 @@ document.addEventListener('submit',async event=>{
       else{dialog.close();render();}
     }catch(error){announce(error.message,true);}
     finally{button.disabled=false;}
+    return;
+  }
+  if(form.id==='support-chat-form'){
+    event.preventDefault();
+    const field=form.elements.question;
+    const question=field.value.trim();
+    if(!question)return;
+    const log=form.parentElement.querySelector('[role="log"]');
+    const clue=document.createElement('p');
+    clue.className='assistant-clue';clue.textContent='You: '+question;
+    const reply=document.createElement('p');
+    reply.textContent='Support assistant: '+supportAnswer(question);
+    log.append(clue,reply);
+    log.scrollTop=log.scrollHeight;
+    form.reset();
+    field.focus();
     return;
   }
   if(form.id==='catalog-search'){
@@ -1387,7 +1513,7 @@ document.addEventListener('submit',async event=>{
      }
     } else if(form.id==='contact-form'){
      const response=await post('/api/contact',payload);
-     form.reset();status.textContent=response.delivered?'Message sent to support.':'Message saved.';
+     form.reset();status.textContent=response.delivered?'Message sent to support.':'Message recorded. Email delivery is currently unavailable.';
     } else if(form.id==='recover-form'){
      await post('/api/auth/recover',payload);form.reset();status.textContent='If the address is registered, check your inbox for a recovery link.';
     } else if(form.id==='reset-form'){
@@ -1418,6 +1544,7 @@ document.addEventListener('submit',async event=>{
 if(state.user)await Promise.all([refreshMemberships(),refreshViewer()]);
 else resetViewer();
 render();
+if(route()==='/profile'&&state.user)showProfile();
 openSharedTitle();
 window.addEventListener('offline',()=>{state.offline=true;updateConnection();});
 window.addEventListener('online',()=>{

@@ -629,3 +629,39 @@ body:has(#dialog[open]){overflow:hidden}
 [data-theme="light"] :is(.result-screen,.assistant-panel,.cinematic-detail,.live-stage,.comparison-card){--text:#f5f7fa;--muted:#b8c6ca;--teal:#4de2d0;--ink:#062622}
 [data-theme="light"] #dialog:is(.results-dialog,.cinematic-detail){background:#10191d;color:#f5f7fa}
 [data-theme="light"] .comparison-card{--text:#14282c;--muted:#40565b;--teal:#087a70;--ink:#fff}
+
+.catalog-feature{min-height:clamp(520px,76svh,760px);padding:clamp(36px,7vw,92px) 24px 160px}
+.catalog-feature-heading{width:min(var(--width),100%);margin-inline:auto;color:#f7ffff;text-shadow:0 3px 18px #000}
+.catalog-feature-heading h1{font-size:clamp(38px,7.5vw,84px)}
+.catalog-feature .hero-visual{background-position:center 34%}
+.catalog-feature .hero-visual iframe{width:max(100%,calc(78svh * 16 / 9));height:max(100%,56.25vw);min-height:100%}
+.catalog-feature .hero-overlay{color:#f6ffff}
+.catalog-selects{flex-wrap:wrap}
+.catalog-selects .button{white-space:nowrap}
+#dialog[data-panel="profile"],#dialog[data-panel="support"]{width:min(900px,calc(100% - 26px));max-height:calc(100dvh - 26px);padding:clamp(18px,4vw,32px)}
+#dialog[data-panel="profile"] .section,#dialog[data-panel="profile"] .page-heading{width:100%;margin-inline:0}
+#dialog[data-panel="profile"] .page-heading{padding:6px 42px 16px 0}
+#dialog[data-panel="profile"] .payment-history .inline-link{display:block}
+#dialog[data-panel="profile"] .plan-grid{grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr))}
+.profile-billing>p,.profile-billing>.button{margin-top:10px}
+.profile-billing .plan-card>.button{margin:8px 8px 0 0}
+#dialog[data-panel="stream"]{width:min(1240px,calc(100% - 18px));max-height:calc(100dvh - 18px)}
+#dialog[data-panel="stream"] h2{padding-right:36px}
+#dialog .full-player{display:block;width:100%;height:auto;aspect-ratio:16/9;max-height:78dvh;background:#000;object-fit:contain}
+.detail-similar{margin:20px clamp(12px,3vw,28px)}
+.detail-similar>.poster-grid{margin-top:12px}
+.detail-backdrop .banner-trailer-play{background:var(--teal);color:var(--ink)}
+.support-panel>p,.support-chat,.support-contact,.faq-list{margin:14px 0}
+.support-chat,.support-contact,.faq-list details{border:1px solid var(--line);background:var(--panel);padding:14px;border-radius:12px}
+.support-chat h3{margin-top:0}
+.support-chat form{display:grid;grid-template-columns:1fr auto;align-items:end;gap:10px}
+.support-chat input{display:block;width:100%;margin-top:5px}
+.support-contact summary,.faq-list summary{cursor:pointer;font-weight:650}
+.faq-list details{margin:8px 0}
+.faq-list details p{margin-top:8px;color:var(--muted)}
+.support-contact .stack-form{margin:14px 0}
+@media(max-width:680px){
+ .catalog-feature{min-height:460px;padding:54px 18px 28px}
+ .catalog-feature .hero-overlays{margin-top:22px}
+ .support-chat form{grid-template-columns:1fr}
+}

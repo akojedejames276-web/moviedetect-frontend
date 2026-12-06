@@ -8,7 +8,7 @@ import { pipeline } from 'node:stream/promises';
 
 const root = fileURLToPath(new URL('./public', import.meta.url));
 const formats = { '.png':'image/png', '.mjs':'text/javascript; charset=utf-8', '.json':'application/json; charset=utf-8', '.webmanifest':'application/manifest+json', '.svg':'image/svg+xml', '.html':'text/html; charset=utf-8', '.js':'text/javascript; charset=utf-8', '.css':'text/css; charset=utf-8', '.jpg':'image/jpeg', '.mp4':'video/mp4' };
-const pages = ['/', '/detect','/watch','/live','/library','/plans','/movies','/tv-shows','/genres','/sports','/pricing','/watchlist','/features','/signin','/signup','/profile','/forgot-password','/reset-password','/recover','/status','/help','/contact','/about','/privacy','/terms'];
+const pages = ['/', '/detect','/watch','/live','/library','/plans','/movies','/tv-shows','/genres','/sports','/pricing','/watchlist','/features','/signin','/signup','/profile','/forgot-password','/reset-password','/verify-email','/recover','/status','/help','/contact','/about','/privacy','/terms'];
 const backend=new URL(process.env.BACKEND_URL||'http://127.0.0.1:4100');
 const publicOrigin=new URL(process.env.PUBLIC_ORIGIN||process.env.RENDER_EXTERNAL_URL||'http://localhost:3000');
 if(!['http:','https:'].includes(backend.protocol)||backend.username||backend.password)throw new Error('BACKEND_URL must be an HTTP or HTTPS origin.');
