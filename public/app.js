@@ -510,6 +510,20 @@ function titleMeta(title){
     (title.rating?'<span><b aria-hidden="true">★</b> '+title.rating+'</span>':'')+'</div>';
 }
 function genreTags(title){return '<div class="detail-tags">'+(title.genres||[title.genre]).map(genre=>'<span>'+escape(genre)+'</span>').join('')+'</div>';}
+let resultMarket='';
+function resultWatchPanel(title){
+  const display=new Intl.DisplayNames(state.language,{type:'region'});
+  const options=markets.map(code=>({code,name:display.of(code)||code}))
+    .sort((a,b)=>a.name.localeCompare(b.name,state.language));
+  const viewLink=playable.includes(title.id)?
+    '<button type="button" class="button outline" data-action="result-watch" data-value="'+title.id+'">'+
+    (title.openFilm?'Free full film details':'MovieDetect playback details')+'</button>':'';
+  return '<section class="result-watch" aria-label="Legal watch options"><header><h4>Legal Watch Options</h4>'+
+    (capabilities.watchProviders?'<label>Viewing market<select>'+options.map(({code,name})=>
+      '<option value="'+code+'">'+escape(name)+'</option>').join('')+'</select></label>':'')+'</header>'+
+    viewLink+(capabilities.watchProviders?'<div class="regional-providers" aria-live="polite"></div>':
+      '<p class="subtle">Regional provider listings are currently unavailable.</p>')+'</section>';
+}
 function showResults({scroll=0,focusAction='',focusId='',withAssistant=false}={}){
   const [best,...alternatives]=state.matches||[];
   const count=state.matches?.length||0;
@@ -519,18 +533,29 @@ function showResults({scroll=0,focusAction='',focusId='',withAssistant=false}={}
   const resultCards=alternatives.length?'<section class="other-matches"><h3>Other Matches</h3><div class="other-match-grid">'+alternatives.map(title=>
     '<button type="button" class="alternate-match result-card" data-action="result-title" data-value="'+title.id+'"><img src="'+poster(title)+'" alt="" loading="lazy">'+
     '<span><strong>'+escape(title.title)+'</strong><small>'+title.year+'</small></span>'+confidenceBadge(title)+'</button>').join('')+'</div></section>':'';
-  const bestCard=best?'<section class="best-match"><h3>Best Match</h3><article class="best-match-card">'+
+  const refinement='<section class="search-refine"><div><strong>'+engine+'</strong><p>'+escape(follow)+'</p></div>'+
+    '<button type="button" class="button outline" data-action="result-refine">Continue with AI</button></section>';
+  const bestCard=best?'<article class="best-match-card" style="--result-art:url('+artwork(best.backdrop||best.poster||best.id)+')">'+
     '<button type="button" class="best-poster" data-action="result-title" data-value="'+best.id+'" aria-label="Details for '+escape(best.title)+'"><img src="'+poster(best)+'" alt=""></button>'+
-    '<div class="best-match-content"><div class="best-match-heading"><h4>'+escape(best.title)+'</h4>'+confidenceBadge(best)+'</div>'+
-    titleMeta(best)+genreTags(best)+'<p>'+escape(best.description)+'</p><div class="match-reason"><strong>Why this matched</strong><p>'+escape(attribution(best))+'</p></div>'+
+    '<div class="best-match-content"><div class="best-match-heading"><div><small class="result-eyebrow">Best Match</small><h3>'+escape(best.title)+'</h3></div>'+confidenceBadge(best)+'</div>'+
+    titleMeta(best)+genreTags(best)+'<p>'+escape(best.description)+'</p>'+
     '<div class="detail-actions"><button type="button" class="button" data-action="result-title" data-value="'+best.id+'">Open Match</button>'+
     watchlistButton(best.id,'result-save')+
-    '<button type="button" class="button outline" data-action="result-info" data-value="'+best.id+'">More Info</button></div></div></article></section>':
+    '<button type="button" class="button outline" data-action="result-info" data-value="'+best.id+'">More Info</button></div>'+
+    resultWatchPanel(best)+'<details class="match-reason"><summary>Why this matched</summary><p>'+escape(attribution(best))+'</p></details></div></article>':
     '<p class="empty" role="status">No match in the catalog. Try a more distinctive clue.</p>';
   const results='<section id="results" class="result-screen" tabindex="-1"><header><h2>Search Results</h2><p>'+summary+'</p></header>'+
-    '<section class="search-refine"><strong>'+engine+'</strong><p>'+escape(follow)+'</p><button type="button" class="button" data-action="result-refine">Continue with AI</button></section>'+
-    bestCard+resultCards+'</section>';
+    bestCard+refinement+resultCards+'</section>';
   show(withAssistant?'<div class="assistant-results">'+assistantPanel()+results+'</div>':results,'results');
+  const watchPanel=modal.querySelector('.result-watch');
+  if(watchPanel&&capabilities.watchProviders){
+    const market=watchPanel.querySelector('select');
+    const listing=watchPanel.querySelector('.regional-providers');
+    market.value=resultMarket||state.country;
+    const load=()=>{resultMarket=market.value;void loadWatchOptions(best.id,listing,market.value);};
+    market.addEventListener('change',load);
+    load();
+  }
   if(withAssistant){
     focusAssistant();
     if(!focusAction)return;
@@ -1169,16 +1194,38 @@ function openSharedTitle(){
 function providerLogo(url){
   return url?'<img class="watch-provider-logo" src="'+escape(url)+'" alt="" width="36" height="36" loading="lazy" referrerpolicy="no-referrer">':'';
 }
-async function loadWatchOptions(id){
-  const element=modal.querySelector('.regional-providers');
+function resultProviderGroups(data,sources,market){
+  const groups=new Map();
+  for(const [method,names] of data.groups||[]){
+    groups.set(method==='Stream'?'Subscription':method,new Map(names.map(name=>[name.toLowerCase(),{name,logo:data.logos?.[name],url:data.tmdbLink}])));
+  }
+  for(const source of sources){
+    if(!groups.has(source.method))groups.set(source.method,new Map());
+    const providers=groups.get(source.method);
+    const name=source.name.toLowerCase();
+    providers.set(name,{...source,logo:source.logo||providers.get(name)?.logo});
+  }
+  return '<div class="result-provider-scroll" role="region" aria-label="Regional providers" tabindex="0">'+
+    [...groups].map(([method,providers])=>'<section><h5>'+escape(method)+'</h5><ul>'+[...providers.values()].map(provider=>{
+      const label=providerLogo(provider.logo)+'<span>'+escape(provider.name)+'</span>';
+      return '<li>'+(provider.url?'<a href="'+escape(provider.url)+'" target="_blank" rel="noopener">'+label+'</a>':'<div>'+label+'</div>')+'</li>';
+    }).join('')+'</ul></section>').join('')+'</div><p class="provider-credit">Listings for '+escape(market)+
+    (data.groups?.length?' · JustWatch via TMDB':'')+(sources.length?' · Watchmode':'')+'</p>';
+}
+const watchRequest=new WeakMap();
+async function loadWatchOptions(id,element=modal.querySelector('.regional-providers'),country=state.country){
   if(!element)return;
+  const request={};
+  watchRequest.set(element,request);
+  const isCurrent=()=>element.isConnected&&watchRequest.get(element)===request;
   element.textContent='Checking regional providers…';
   try{
-    const data=await getJson('/api/watch-options?'+new URLSearchParams({id,country:state.country}));
-    if(!element.isConnected)return;
-    const market=new Intl.DisplayNames(state.language,{type:'region'}).of(state.country);
+    const data=await getJson('/api/watch-options?'+new URLSearchParams({id,country}));
+    if(!isCurrent())return;
+    const market=new Intl.DisplayNames(state.language,{type:'region'}).of(country);
     if(!data.available){element.textContent='No official provider listing for '+market+' in this catalog.';return;}
     const sources=data.sources||[];
+    if(element.closest('.result-watch')){element.innerHTML=resultProviderGroups(data,sources,market);return;}
     const direct=sources.length?'<ul class="direct-watch-providers">'+sources.map(source=>
       '<li><a class="watch-provider" href="'+escape(source.url)+'" target="_blank" rel="noopener">'+providerLogo(source.logo)+'<span>'+
         escape(source.name)+'<small>'+escape(source.method)+'</small></span>'+icon('arrow')+'</a></li>').join('')+
@@ -1188,7 +1235,7 @@ async function loadWatchOptions(id){
       '<span>'+providerLogo(data.logos?.[name])+escape(name)+'</span>').join('')+'</div></li>').join('')+'</ul>'+
       '<a href="'+escape(regional)+'" target="_blank" rel="noopener" class="inline-link">Viewing options in '+escape(market)+'</a><small>Availability data provided by JustWatch via TMDB.</small>':'';
     element.innerHTML=direct+fallback;
-  }catch{if(element.isConnected)element.textContent='Regional providers are temporarily unavailable.';}
+  }catch{if(isCurrent())element.textContent='Regional providers are temporarily unavailable.';}
 }
 function play() {
   show('<h2>Big Buck Bunny</h2><video class="full-player" controls playsinline preload="metadata" src="/sample.mp4" poster="/art/bunny.jpg"></video><p class="subtle">Sample excerpt · © Blender Foundation · <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">CC BY 3.0</a></p>');
@@ -1360,6 +1407,7 @@ async function saveTitle(id,button) {
  finally{button.disabled=false;}
 }
 function applyTextResult(clue,data,withAssistant=false){
+  if(!withAssistant)resultMarket='';
   state.clue=clue;
   state.matches=data.results;
   state.followUp=data.followUp||'';
@@ -1515,7 +1563,7 @@ const actions = {
   'rail-prev':(_,button)=>moveRail(button,-1), 'rail-next':(_,button)=>moveRail(button,1),
   filter:value=>{ state.filter=value; const url=new URL(location.href); if(url.searchParams.has('genre')) {url.searchParams.delete('genre');history.replaceState(null,'',url);} render(); }, category:value=>{ state.category=value; const url=new URL(location.href);url.searchParams.delete('category');history.replaceState(null,'',url);render(); }, status:value=>{ state.eventStatus=value; render(); },
   save:saveTitle,'result-save':saveTitle,
-  'result-title':openResultView,'result-info':openResultView,
+  'result-title':openResultView,'result-info':openResultView,'result-watch':openResultView,
   'result-refine':()=>showResults({withAssistant:true}),
   'official-watch':()=>{
     const options=modal.querySelector('.watch-options-dropdown');

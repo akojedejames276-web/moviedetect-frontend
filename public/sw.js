@@ -1,4 +1,4 @@
-const cacheName='moviedetect-shell-v19';
+const cacheName='moviedetect-shell-v20';
 const assets=[
   '/','/offline.html','/app.js','/style.css','/info.js','/install-prompt.js','/media.js','/api/offline-matcher.js',
   '/media-index.json','/viewer-sync.js','/icon.svg','/icon-192.png','/icon-512.png','/manifest.webmanifest','/api/catalog'
