@@ -1,0 +1,18 @@
+{
+  "name": "MovieDetect",
+  "short_name": "MovieDetect",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#010203",
+  "theme_color": "#50c7c5",
+  "icons": [
+    {"src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"}
+  ],
+  "shortcuts": [
+    {"name": "Detect a title", "url": "/detect"},
+    {"name": "Watchlist", "url": "/watchlist"}
+  ]
+}

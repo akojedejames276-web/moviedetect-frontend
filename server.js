@@ -1,0 +1,99 @@
+import { createServer } from 'node:http';
+import { createReadStream } from 'node:fs';
+import { stat } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { resolve,extname,sep } from 'node:path';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+
+const root = fileURLToPath(new URL('./public', import.meta.url));
+const formats = { '.png':'image/png', '.mjs':'text/javascript; charset=utf-8', '.json':'application/json; charset=utf-8', '.webmanifest':'application/manifest+json', '.svg':'image/svg+xml', '.html':'text/html; charset=utf-8', '.js':'text/javascript; charset=utf-8', '.css':'text/css; charset=utf-8', '.jpg':'image/jpeg', '.mp4':'video/mp4' };
+const pages = ['/', '/detect','/watch','/live','/library','/plans','/movies','/tv-shows','/genres','/sports','/pricing','/watchlist','/features','/signin','/signup','/profile','/forgot-password','/reset-password','/recover','/status','/help','/contact','/about','/privacy','/terms'];
+const backend=new URL(process.env.BACKEND_URL||'http://127.0.0.1:4100');
+const publicOrigin=new URL(process.env.PUBLIC_ORIGIN||process.env.RENDER_EXTERNAL_URL||'http://localhost:3000');
+if(!['http:','https:'].includes(backend.protocol)||backend.username||backend.password)throw new Error('BACKEND_URL must be an HTTP or HTTPS origin.');
+
+const json=(res,status,data)=>{
+  res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});
+  res.end(JSON.stringify(data));
+};
+const allowedRequestHeaders=['accept','content-type','cookie','origin','referer','stripe-signature'];
+const allowedResponseHeaders=['content-type','cache-control','etag','vary','content-disposition','retry-after'];
+async function proxy(req,res,url){
+  const target=new URL(backend);
+  target.pathname=url.pathname;
+  target.search=url.search;
+  const headers=new Headers();
+  for(const key of allowedRequestHeaders){
+    const value=req.headers[key];
+    if(typeof value==='string')headers.set(key,value);
+  }
+  headers.set('x-forwarded-proto',publicOrigin.protocol.slice(0,-1));
+  if(process.env.MOVIEDETECT_PROXY_TOKEN)headers.set('x-moviedetect-proxy',process.env.MOVIEDETECT_PROXY_TOKEN);
+  const regionHeader=process.env.TRUSTED_REGION_HEADER?.toLowerCase();
+  const region=regionHeader?req.headers[regionHeader]:null;
+  if(typeof region==='string'&&/^[A-Z]{2}$/.test(region))headers.set('x-moviedetect-region',region);
+  const abort=new AbortController();
+  res.once('close',()=>{if(!res.writableFinished)abort.abort();});
+  try{
+    const response=await fetch(target,{
+      method:req.method,headers,redirect:'manual',signal:AbortSignal.any([abort.signal,AbortSignal.timeout(45000)]),
+      ...(['GET','HEAD'].includes(req.method)?{}:{body:req,duplex:'half'})
+    });
+    for(const key of allowedResponseHeaders){
+      const value=response.headers.get(key);
+      if(value!==null)res.setHeader(key,value);
+    }
+    const cookies=response.headers.getSetCookie();
+    if(cookies.length)res.setHeader('Set-Cookie',cookies);
+    res.writeHead(response.status);
+    if(!response.body || req.method==='HEAD')return res.end();
+    await pipeline(Readable.fromWeb(response.body),res);
+  }catch{
+    if(!res.headersSent&&!res.destroyed)json(res,502,{error:'MovieDetect API is temporarily unavailable.'});
+    else if(!res.destroyed)res.destroy();
+  }
+}
+createServer(async(req,res)=>{
+  try{
+    const url=new URL(req.url,'http://localhost');
+    const path=url.pathname;
+    if(path==='/healthz'){
+      const upstream=await fetch(new URL('/api/health',backend),{signal:AbortSignal.timeout(4000)}).catch(()=>null);
+      return json(res,upstream?.ok?200:503,{ok:Boolean(upstream?.ok)});
+    }
+    if(path.startsWith('/api/'))return await proxy(req,res,url);
+    if (!['GET','HEAD'].includes(req.method)) return json(res,404,{error:'Not found'});
+    const file = resolve(root,'.'+(pages.includes(path) ? '/index.html' : path));
+    if (!file.startsWith(root+sep)) return json(res,404,{error:'Not found'});
+    const info = await stat(file).catch(() => null);
+    if (!info?.isFile()) return json(res,404,{error:'Not found'});
+    const type=formats[extname(file)] || 'application/octet-stream';
+    const headers={'Content-Type':type,'Content-Length':info.size};
+    const media=type==='video/mp4';
+    if(media)headers['Accept-Ranges']='bytes';
+    const range=media&&req.headers.range;
+    let streamOptions;
+    let status=200;
+    if(range){
+      const match=/^bytes=(\d*)-(\d*)$/.exec(range);
+      if(!match || (!match[1]&&!match[2]) || (match[1]===''&&Number(match[2])===0)) {
+        res.writeHead(416,{'Content-Range':'bytes */'+info.size});return res.end();
+      }
+      const start=match[1]===''?Math.max(0,info.size-Number(match[2])):Number(match[1]);
+      const end=match[1]!==''&&match[2]!==''?Math.min(info.size-1,Number(match[2])):info.size-1;
+      if(!Number.isSafeInteger(start)||start>end){res.writeHead(416,{'Content-Range':'bytes */'+info.size});return res.end();}
+      streamOptions={start,end};status=206;
+      headers['Content-Range']='bytes '+start+'-'+end+'/'+info.size;headers['Content-Length']=end-start+1;
+    }
+    res.writeHead(status,headers);
+    if(req.method==='HEAD')return res.end();
+    const stream=createReadStream(file,streamOptions);
+    stream.on('error',()=>res.destroy());
+    res.on('close',()=>stream.destroy());
+    stream.pipe(res);
+  }catch{
+    if(!res.headersSent)json(res,500,{error:'Unable to serve this request.'});
+    else res.destroy();
+  }
+}).listen(Number(process.env.PORT||3000),'0.0.0.0');
