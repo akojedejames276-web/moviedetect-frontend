@@ -1,5 +1,7 @@
 # MovieDetect frontend
 
+GML Prod1
+
 The browser UI and installable PWA live here. A small Node HTTP server proxies /api/* to the backend on the same origin as the website. Session cookies, upload bytes, and Stripe webhook signatures pass through this proxy.
 
 ## Run locally
@@ -19,3 +21,5 @@ TRUSTED_REGION_HEADER is optional and must refer to a country header that the tr
 The service worker caches the public shell, catalog and visual index. Auth, billing, viewer data and stream requests are excluded. The offline matcher module is served through the backend API so both repositories use the same search rules.
 
 Artwork comes from the reference project, TMDB, TVmaze, and Internet Archive. Confirm commercial usage rights before a public launch. The Big Buck Bunny excerpt is © Blender Foundation under CC BY 3.0. The included HLS player carries its upstream license.
+
+The Render Blueprint starts the web service on a free plan. The backend Blueprint must be deployed and healthy before this service can pass its health check.

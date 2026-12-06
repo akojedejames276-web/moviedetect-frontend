@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: moviedetect-web
+    runtime: node
+    plan: free
+    buildCommand: npm ci && npm run check
+    startCommand: npm start
+    healthCheckPath: /healthz
+    envVars:
+      - key: BACKEND_URL
+        sync: false
+      - key: MOVIEDETECT_PROXY_TOKEN
+        sync: false
