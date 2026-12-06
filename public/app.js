@@ -1035,14 +1035,21 @@ function detail(id,{fromResults=false,scroll=0,focus=''}={}) {
     (releaseDate(title)?'<p>Scheduled '+releaseDateLabel(releaseDate(title))+
       (title.releaseSource?' · <a class="inline-link" href="'+escape(title.releaseSource)+'" target="_blank" rel="noopener">Release source</a>':'')+'</p>':'')+
     (title.trailer?'<p class="detail-trailer-link" hidden><a class="inline-link" href="https://www.youtube.com/watch?v='+title.trailer+'" target="_blank" rel="noopener">Open trailer on YouTube</a></p>':'')+
-    '</div><aside><section><h3>Legal Watch Options</h3><p class="watch-note">'+viewing+'</p>'+
+    '</div><aside><details class="watch-options-dropdown"><summary>Legal Watch Options</summary><p class="watch-note">'+viewing+'</p>'+
     (archive?'<a class="watch-provider" href="'+escape(archive.url)+'" target="_blank" rel="noopener"><span>'+escape(archive.name)+'<small>Free · US listing</small></span>'+icon('arrow')+'</a>':'')+
     (official?'<a class="watch-provider" href="'+escape(official.url)+'" target="_blank" rel="noopener"><span>'+escape(official.name)+'<small>Official provider · subscription may apply</small></span>'+icon('arrow')+'</a>':'')+
     (title.attribution?'<p>'+escape(title.attribution)+' <a class="inline-link" href="https://peach.blender.org/about/" target="_blank" rel="noopener">License</a></p>':'')+
-    '<div class="regional-providers" data-watch-id="'+id+'"></div></section><section><h3>Ratings &amp; Reviews</h3>'+rating+'</section></aside></div>'+(similar.length?'<section class="detail-similar"><h3>Similar titles</h3>'+cards(similar)+'</section>':'')+'</article>','detail');
+    '<div class="regional-providers" data-watch-id="'+id+'"></div></details><section><h3>Ratings &amp; Reviews</h3>'+rating+'</section></aside></div>'+(similar.length?'<section class="detail-similar"><h3>Similar titles</h3>'+cards(similar)+'</section>':'')+'</article>','detail');
   if(focus)modal.querySelector('[data-action="'+CSS.escape(focus)+'"]')?.focus({preventScroll:true});
   dialog.scrollTop=scroll;
-  if(capabilities.watchProviders)loadWatchOptions(id);
+  if(capabilities.watchProviders){
+    const options=modal.querySelector('.watch-options-dropdown');
+    options.addEventListener('toggle',function loadOnOpen(){
+      if(!options.open)return;
+      options.removeEventListener('toggle',loadOnOpen);
+      void loadWatchOptions(id);
+    });
+  }
 }
 function playInlineTrailer(id){
   const title=titleById(id);
@@ -1076,6 +1083,9 @@ function openSharedTitle(){
   const id=new URLSearchParams(location.search).get('title');
   if(id&&titleById(id))detail(id);
 }
+function providerLogo(url){
+  return url?'<img class="watch-provider-logo" src="'+escape(url)+'" alt="" width="36" height="36" loading="lazy" referrerpolicy="no-referrer">':'';
+}
 async function loadWatchOptions(id){
   const element=modal.querySelector('.regional-providers');
   if(!element)return;
@@ -1087,11 +1097,12 @@ async function loadWatchOptions(id){
     if(!data.available){element.textContent='No official provider listing for '+market+' in this catalog.';return;}
     const sources=data.sources||[];
     const direct=sources.length?'<ul class="direct-watch-providers">'+sources.map(source=>
-      '<li><a class="watch-provider" href="'+escape(source.url)+'" target="_blank" rel="noopener"><span>'+
+      '<li><a class="watch-provider" href="'+escape(source.url)+'" target="_blank" rel="noopener">'+providerLogo(source.logo)+'<span>'+
         escape(source.name)+'<small>'+escape(source.method)+'</small></span>'+icon('arrow')+'</a></li>').join('')+
       '</ul><small>Direct links provided by <a class="inline-link" href="https://www.watchmode.com/" target="_blank" rel="noopener">Watchmode</a>.</small>':'';
     const regional=data.tmdbLink||(data.groups?.length?data.link:null);
-    const fallback=regional?'<ul>'+data.groups.map(([label,items])=>'<li><strong>'+escape(label)+'</strong> '+items.map(escape).join(', ')+'</li>').join('')+'</ul>'+
+    const fallback=regional?'<ul>'+data.groups.map(([label,items])=>'<li><strong>'+escape(label)+'</strong><div class="provider-logo-list">'+items.map(name=>
+      '<span>'+providerLogo(data.logos?.[name])+escape(name)+'</span>').join('')+'</div></li>').join('')+'</ul>'+
       '<a href="'+escape(regional)+'" target="_blank" rel="noopener" class="inline-link">Viewing options in '+escape(market)+'</a><small>Availability data provided by JustWatch via TMDB.</small>':'';
     element.innerHTML=direct+fallback;
   }catch{if(element.isConnected)element.textContent='Regional providers are temporarily unavailable.';}

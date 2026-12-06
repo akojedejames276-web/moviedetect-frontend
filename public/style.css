@@ -675,3 +675,12 @@ body:has(#dialog[open]){overflow:hidden}
 [data-theme="light"] .release-card-action{color:#e9ffff}
 
 .direct-watch-providers{list-style:none;padding:0;margin:8px 0;display:grid;gap:6px}
+.watch-options-dropdown{border:1px solid var(--line);border-radius:12px;padding:12px}
+.watch-options-dropdown summary{cursor:pointer;font-size:16px;font-weight:700}
+.watch-options-dropdown[open] summary{margin-bottom:10px}
+.watch-provider-logo{display:block;width:36px;height:36px;flex:none;border-radius:8px;object-fit:contain}
+.watch-provider:has(.watch-provider-logo){justify-content:flex-start;gap:9px}
+.watch-provider:has(.watch-provider-logo)>svg{margin-left:auto}
+.provider-logo-list{display:flex;flex-wrap:wrap;gap:7px;margin:5px 0 8px}
+.provider-logo-list>span{display:inline-flex;align-items:center;gap:5px}
+.provider-logo-list .watch-provider-logo{width:22px;height:22px;border-radius:5px}
