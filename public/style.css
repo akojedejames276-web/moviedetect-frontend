@@ -665,3 +665,11 @@ body:has(#dialog[open]){overflow:hidden}
  .catalog-feature .hero-overlays{margin-top:22px}
  .support-chat form{grid-template-columns:1fr}
 }
+
+.release-card-action{white-space:nowrap;padding:6px 9px;min-height:32px;font-size:12px;background:#071820;color:#e9ffff}
+.rail-card:has(.release-card-action) .card-controls{opacity:1;pointer-events:auto}
+.rail-card:has(.release-card-action) .card-caption{bottom:50px}
+.release-reminders>p,.release-dialog>p{margin-top:8px}
+.release-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px}
+#dialog[data-panel="release"]{width:min(560px,calc(100% - 26px))}
+[data-theme="light"] .release-card-action{color:#e9ffff}

@@ -41,7 +41,7 @@ function initialCountry(){
 }
 const state = {
   language:load('language','en'),currency:load('currency','USD'),country:load('country',initialCountry()),
-  saved:load('saved',[]), reminder:load('reminder',[]),progress:{},offline:!navigator.onLine,
+  saved:load('saved',[]), reminder:load('reminder',[]),releaseReminders:[],progress:{},offline:!navigator.onLine,
   user:await fetch('/api/auth/me').then(response=>response.json()).then(data=>data.user).catch(()=>null),
   clue:'', matches:null, followUp:'', engine:'', memberships:[], payments:[], recommendations:[], hero:0, filter:'All', category:'All', eventStatus:'Upcoming'
 };
@@ -150,6 +150,7 @@ function resetViewer(){
   state.progress=guestProgress();
   state.recommendations=[];
   state.reminder=load('reminder',[]);
+  state.releaseReminders=[];
   state.language=load('language','en');
   state.country=load('country',initialCountry());
   state.currency=load('currency','USD');
@@ -161,6 +162,7 @@ async function refreshViewer(){
   if(!data||state.user?.id!==userId)return;
   for(const key of viewerFields)if(data.preferences?.[key])state[key]=data.preferences[key];
   state.reminder=data.reminders;
+  state.releaseReminders=data.releaseReminders||[];
   state.progress=Object.fromEntries(data.progress.map(item=>[item.titleId,item]));
   for(const item of pendingProgress(userId)){
     if((state.progress[item.titleId]?.updated??0)<=item.updated)state.progress[item.titleId]=item;
@@ -414,9 +416,10 @@ function cards(items,{featured=false,upcoming=false}={}) {
     const saved=state.user?.saved.includes(title.id);
     const preview=title.trailer?'<button type="button" class="card-play" data-action="card-preview" data-value="'+title.id+'">'+icon('play')+'<span>Play preview</span></button>'+
       '<button type="button" class="icon-button card-mute" data-action="card-mute" aria-label="Unmute preview">'+icon('mute')+'</button>':'';
-    const tools='<div class="card-controls">'+preview+
+    const notify=upcoming?'<button type="button" class="button outline release-card-action" data-action="notify-title" data-value="'+title.id+'" aria-label="Notify Me about '+escape(title.title)+'">Notify Me</button>':'';
+    const tools='<div class="card-controls">'+(upcoming?'':preview)+notify+
       '<button type="button" class="icon-button" data-action="card-save" data-value="'+title.id+'" aria-label="'+(saved?'Remove ':'Add ')+title.title+(saved?' from watchlist':' to watchlist')+'">'+icon(saved?'check':'plus')+'</button></div>';
-    const date=upcoming?new Intl.DateTimeFormat(state.language,{dateStyle:'medium',timeZone:'UTC'}).format(new Date(title.nextEpisode+'T00:00:00Z')):title.year;
+    const date=upcoming?releaseDateLabel(releaseDate(title)):title.year;
     return '<article class="rail-card" data-title="'+title.id+'"'+(featured?' data-featured':'')+'><img src="'+poster(title)+'" alt="" loading="lazy"><div class="card-video"></div>'+
       '<button type="button" class="card-open" data-action="title" data-value="'+title.id+'" aria-label="Details for '+title.title+'"></button>'+
       '<span class="preview-state" aria-hidden="true"></span><div class="card-caption"><strong>'+title.title+'</strong><div><span>'+date+'</span>'+
@@ -546,7 +549,7 @@ function watchlistButton(id,action='save'){
 }
 function shelf(label,items,path='/movies',options={}) {
   const buttons=items.length>1?'<div class="rail-controls"><button class="icon-button" type="button" data-action="rail-prev" aria-label="Previous titles">'+icon('left')+'</button><button class="icon-button" type="button" data-action="rail-next" aria-label="Next titles">'+icon('right')+'</button></div>':'';
-  return '<section class="section home-shelf"'+(options.id?' id="'+options.id+'"':'')+'><div class="section-head"><h2>'+label+'</h2><div class="shelf-actions"><a href="'+path+'" data-nav>'+t('View all')+' '+icon('arrow')+'</a>'+buttons+'</div></div>'+(items.length?cards(items,{featured:true,upcoming:options.upcoming}):'<p class="empty">No upcoming episodes are scheduled in this catalog.</p>')+'</section>';
+  return '<section class="section home-shelf"'+(options.id?' id="'+options.id+'"':'')+'><div class="section-head"><h2>'+label+'</h2><div class="shelf-actions"><a href="'+path+'" data-nav>'+t('View all')+' '+icon('arrow')+'</a>'+buttons+'</div></div>'+(items.length?cards(items,{featured:true,upcoming:options.upcoming}):'<p class="empty">No upcoming releases are scheduled for this market.</p>')+'</section>';
 }
 function moveRail(button,direction) {
   const rail=button.closest('.home-shelf').querySelector('.poster-grid');
@@ -557,6 +560,16 @@ const sortedMovies=[...movies].sort((a,b)=>(b.rating||0)-(a.rating||0));
 const newestShows=[...shows].sort((a,b)=>(b.premiere || b.year+'-01-01').localeCompare(a.premiere || a.year+'-01-01'));
 const trendingShows=['alien-earth','knight-seven','severance','pitt','fallout','lastofus','wednesday','dragon'].map(titleById).filter(Boolean);
 const recommendedShows=['andor','shogun','arcane','dark','bear','penguin','silo','paradise'].map(titleById).filter(Boolean);
+const releaseDate=title=>title.releaseDates?.[state.country]||title.nextEpisode||'';
+const releaseDateLabel=date=>date?new Intl.DateTimeFormat(state.language,{dateStyle:'medium',timeZone:'UTC'}).format(new Date(date+'T00:00:00Z')):'Date pending';
+const releaseKinds={release:'Release date',provider:'Legal provider availability',playback:'MovieDetect playback'};
+function upcomingMovies(){
+  const today=new Date().toISOString().slice(0,10);
+  return movies.filter(title=>releaseDate(title)>=today).sort((a,b)=>releaseDate(a).localeCompare(releaseDate(b)));
+}
+function newMovies(){
+  return [...movies].filter(title=>!title.sample&&!title.releaseDates).sort((a,b)=>b.year-a.year).slice(0,9);
+}
 function upcomingShows() {
   const today=new Date().toISOString().slice(0,10);
   return shows.filter(title=>title.nextEpisode && title.nextEpisode>=today).sort((a,b)=>a.nextEpisode.localeCompare(b.nextEpisode));
@@ -566,7 +579,7 @@ function home() {
   const byGenre=(...genres)=>movies.filter(title=>genres.includes(title.genre)&&!title.sample);
   const movieRows=[
     [state.language==='en'?'Trending Now':t('Trending now'),trending],
-    ['New Releases',[...movies].filter(title=>!title.sample).sort((a,b)=>b.year-a.year).slice(0,9)],
+    ['New Releases',newMovies()],
     ['Popular',movies.filter(title=>!title.sample).slice(4,14)],
     ['Top Rated',sortedMovies.slice(0,9)],
     ['Action & Sci-fi',byGenre('Action','Sci-fi')],
@@ -585,6 +598,7 @@ function home() {
   ];
   return hero()+continueWatching()+
     '<div class="home-movie-rows">'+movieRows.map(args=>shelf(...args)).join('')+'</div>'+
+    shelf('Coming Soon',upcomingMovies(),'/movies?upcoming=1',{upcoming:true,id:'coming-soon'})+
     homeFeatures()+
     '<div class="home-series-rows">'+seriesRows.map(([label,items,options])=>shelf(label,items,'/tv-shows',options)).join('')+'</div>'+
     homeEvents();
@@ -617,14 +631,15 @@ function watch(kind='all') {
   const genre=params.get('genre');
   const production=params.get('country')||'';
   const free=params.get('free')==='1';
+  const upcomingOnly=params.get('upcoming')==='1';
   const countryNames=new Intl.DisplayNames(state.language,{type:'region'});
   const countryOptions=[...new Set(items.flatMap(title=>title.productionCountries||[]))]
     .sort((a,b)=>countryNames.of(a).localeCompare(countryNames.of(b),state.language));
-  const selected=items.filter(title=>(active==='All'||title.genre===active||(title.sample&&active==='Playable sample')) &&
+  const selected=items.filter(title=>(!upcomingOnly||releaseDate(title)>=new Date().toISOString().slice(0,10))&&(active==='All'||title.genre===active||(title.sample&&active==='Playable sample')) &&
     (!genre||title.genre===genre||title.genres?.includes(genre)) && (!year||title.year===Number(year)) && (!rating||(title.rating||0)>=Number(rating)) &&
     (!production||title.productionCountries?.includes(production))&&(!free||title.sample||title.freeProvider?.market===state.country) && (!query||[title.title,title.description,title.genre,title.cast,title.clues,...(title.productionCountries||[]).flatMap(code=>[code,countryNames.of(code)])].join(' ').toLowerCase().includes(query.toLowerCase())));
   const options=(values,current)=>values.map(value=>'<option '+(value===current?'selected':'')+'>'+value+'</option>').join('');
-  const browseShelves=active==='All' && !genre && !query && !year && !rating && !production && !free;
+  const browseShelves=active==='All' && !genre && !query && !year && !rating && !production && !free && !upcomingOnly;
   const catalogContent=kind==='tv' && browseShelves
     ? shelf('Trending TV Shows',trendingShows,'/tv-shows',{id:'trending-shows'})+
       shelf('New Releases',newestShows.slice(0,9),'/tv-shows',{id:'new-shows'})+
@@ -633,11 +648,12 @@ function watch(kind='all') {
       '<section class="section"><h2>All TV Shows</h2>'+cards(shows)+'</section>'
     : kind==='movie' && browseShelves
     ? shelf('Trending Now',movies.filter(title=>!title.sample).slice(0,10))+
-      shelf('New Releases',[...movies].filter(title=>!title.sample).sort((a,b)=>b.year-a.year).slice(0,9))+
+      shelf('New Releases',newMovies())+
+      shelf('Coming Soon',upcomingMovies(),'/movies?upcoming=1',{upcoming:true,id:'coming-soon'})+
       shelf('Top Rated',sortedMovies.slice(0,9))+
       '<section class="section"><h2>All Movies</h2>'+cards(movies)+'</section>'
-    : '<section class="section catalog-results">'+(selected.length?cards(selected):'<p class="empty">No titles match these filters. Try another search.</p>')+'</section>';
-  const heading=free?'Watch Free':kind==='tv'?'TV Shows':kind==='movie'?'Discover Movies':t('Explore the catalog');
+    : '<section class="section catalog-results">'+(selected.length?cards(selected,{upcoming:upcomingOnly}):'<p class="empty">No titles match these filters. Try another search.</p>')+'</section>';
+  const heading=upcomingOnly?'Coming Soon':free?'Watch Free':kind==='tv'?'TV Shows':kind==='movie'?'Discover Movies':t('Explore the catalog');
   const intro=kind==='tv'?'Find series by title, story clues, mood, and watch interest.':'Search movie titles and clues, then open trailers and available watch options.';
   const featured=kind!=='all'?hero(heading):'';
   return featured+'<section class="catalog-hero '+(kind==='tv'?'catalog-tv':'')+'"><div class="page-heading reference-intro">'+
@@ -650,7 +666,7 @@ function watch(kind='all') {
     '<select name="country" aria-label="Production country"><option value="">All Countries</option>'+countryOptions.map(code=>'<option value="'+code+'" '+(production===code?'selected':'')+'>'+escape(countryNames.of(code))+'</option>').join('')+'</select>'+
     '<button type="submit" class="button outline">Apply filters</button></div></form>'+
     (kind==='all'?'<div class="tabs"><button data-action="filter" data-value="Playable sample" aria-pressed="'+(active==='Playable sample')+'">Playable sample</button></div>':'')+
-    (query||genre||year||rating||production||free?'<a class="inline-link clear-catalog" data-nav href="'+route()+'">Clear search and filters</a>':'')+
+    (query||genre||year||rating||production||free||upcomingOnly?'<a class="inline-link clear-catalog" data-nav href="'+route()+'">Clear search and filters</a>':'')+
     '</div></section>'+catalogContent+(state.user&&browseShelves?recommendationSection(kind):'');
 }
 
@@ -773,10 +789,67 @@ function profile() {
  '<article class="profile-panel"><h2>Email verification</h2><p>'+escape(user.email)+'</p><p>'+(user.emailVerified?'Verified':'Awaiting verification')+'</p>'+
  (!user.emailVerified?(capabilities.email?'<button class="button outline" data-action="verify-email-request">Send verification link</button>':'<p>Verification email is currently unavailable.</p>'):'')+
  '<p><a class="inline-link" href="/forgot-password" data-nav>Reset password</a></p></article></section>'+
+ releaseRemindersPanel()+
  '<section class="section profile-billing"><h2>Billing</h2><p>Pausing suspends premium access and installment payments. The original paid period keeps running.</p>'+
  (capabilities.hostedPayments?'<button type="button" class="button outline" data-action="payment-method">Add a payment card through Stripe</button>':'<p>Payment cards become available once Stripe is configured.</p>')+(due?'<p class="billing-reminder" role="status">Installment reminder · '+formatMoney(due.amountDue,due.currency)+' due '+formatDate(due.nextDue)+'</p>':'')+
  '<h3>Memberships</h3>'+(membershipCards?'<div class="plan-grid">'+membershipCards+'</div>':'<p class="empty">No memberships yet.</p>')+
  '<h3>Payment history</h3>'+(payments?'<ul class="payment-history">'+payments+'</ul>':'<p class="empty">No payments recorded.</p>')+'</section>';
+}
+function releaseRemindersPanel(){
+  const reminders=state.releaseReminders;
+  const marketName=code=>new Intl.DisplayNames(state.language,{type:'region'}).of(code)||code;
+  const statuses={
+    scheduled:'Scheduled', 'release-date-reached':'Scheduled date reached', available:'Available',
+    'provider-unconfigured':'Provider feed not connected','lookup-unavailable':'Could not check provider',waiting:'Awaiting updates'
+  };
+  const list=reminders.map(reminder=>{
+    const title=titleById(reminder.titleId);
+    if(!title)return '';
+    const status=statuses[reminder.status]||statuses.waiting;
+    return '<li><div><strong>'+escape(title.title)+'</strong><small>'+releaseKinds[reminder.kind]+' · '+escape(marketName(reminder.country))+'</small>'+
+      '<small>'+status+(reminder.date?' · '+releaseDateLabel(reminder.date):'')+'</small></div><div class="release-actions">'+
+      (reminder.link?'<a class="inline-link" href="'+escape(reminder.link)+'" target="_blank" rel="noopener">View providers</a>':
+        reminder.kind==='playback'&&reminder.status==='available'?'<button class="button outline" type="button" data-action="title" data-value="'+title.id+'">View title</button>':'')+
+      '<button class="button outline" type="button" data-action="release-remove" data-value="'+title.id+'" data-kind="'+reminder.kind+'" data-country="'+reminder.country+'" aria-label="Remove '+releaseKinds[reminder.kind]+' reminder for '+escape(title.title)+'">Remove</button></div></li>';
+  }).join('');
+  return '<section class="section release-reminders"><h2>Release reminders</h2>'+
+    (list?'<p>Dates and availability can change. Check for updates when you open MovieDetect.</p><ul class="payment-history">'+list+'</ul>'+
+      '<button type="button" class="button outline" data-action="release-check">Check for updates</button>':
+      '<p>Use Notify Me on a title to add an in-app reminder.</p>')+'</section>';
+}
+function notifyTitle(id){
+  const title=titleById(id);
+  if(!title)return;
+  const country=state.country;
+  const market=new Intl.DisplayNames(state.language,{type:'region'}).of(country)||country;
+  const choices=[
+    ...(releaseDate(title)?[['release',releaseDateLabel(releaseDate(title))]]:[]),
+    ['provider',capabilities.watchProviders?'Check listing changes for this market.':'Regional provider checks start once the feed is connected.'],
+    ['playback','Check whether MovieDetect adds a playable source.']
+  ];
+  show('<section class="release-dialog"><h2>Notify Me</h2><p>'+escape(title.title)+' · '+escape(market)+'</p>'+
+    (state.user?'<p>Manage these in-app reminders in Profile.</p><ul class="payment-history">'+choices.map(([kind,description])=>{
+      const saved=state.releaseReminders.some(row=>row.titleId===id&&row.kind===kind&&row.country===country);
+      return '<li><div><strong>'+releaseKinds[kind]+'</strong><small>'+description+'</small></div>'+
+        '<button class="button outline" type="button" data-action="release-toggle" data-value="'+id+'" data-kind="'+kind+'" data-country="'+country+'" data-saved="'+saved+'" aria-pressed="'+saved+'">'+
+        (saved?'Following':'Follow')+'</button></li>';
+    }).join('')+'</ul><button type="button" class="button outline" data-action="profile">Manage reminders</button>':
+      '<p>Sign in to save reminders to your account.</p><a class="button" href="/signin" data-nav>Sign In</a>')+
+    '</section>','release');
+}
+async function changeReleaseReminder(id,button,saved){
+  button.disabled=true;
+  const fromProfile=dialog.dataset.panel==='profile';
+  const scroll=dialog.scrollTop;
+  try{
+    const {reminders}=await post('/api/viewer/releases',{titleId:id,kind:button.dataset.kind,country:button.dataset.country,saved});
+    state.releaseReminders=reminders;
+    if(!dialog.open||!button.isConnected)return;
+    if(fromProfile)showProfile();else notifyTitle(id);
+    dialog.scrollTop=scroll;
+    announce(saved?'Reminder saved.':'Reminder removed.');
+  }catch(error){announce(error.message,true);}
+  finally{button.disabled=false;}
 }
 function showProfile(){
   if(!state.user){navigate('/signin?redirect=%2Fprofile');return;}
@@ -952,7 +1025,9 @@ function detail(id,{fromResults=false,scroll=0,focus=''}={}) {
     '<div class="detail-media">'+bannerTrailer+'</div><div class="detail-heading"><div><h2>'+escape(title.title)+'</h2>'+titleMeta(title)+'</div>'+
     (matched?confidenceBadge(matched):'')+'</div></div><div class="detail-columns"><div>'+genreTags(title)+
     '<section><h3>Overview</h3><p>'+escape(title.description)+'</p></section>'+(title.cast?'<section><h3>Cast &amp; Crew</h3><p>'+escape(title.cast)+'</p></section>':'')+
-    '<div class="detail-actions">'+action+watchlistButton(id)+'<button type="button" class="button outline" data-action="title-feedback" data-value="'+id+'">'+icon('message')+' Feedback</button>'+shareMenu(title)+'</div>'+
+    '<div class="detail-actions">'+action+watchlistButton(id)+'<button type="button" class="button outline" data-action="notify-title" data-value="'+id+'">Notify Me</button>'+'<button type="button" class="button outline" data-action="title-feedback" data-value="'+id+'">'+icon('message')+' Feedback</button>'+shareMenu(title)+'</div>'+
+    (releaseDate(title)?'<p>Scheduled '+releaseDateLabel(releaseDate(title))+
+      (title.releaseSource?' · <a class="inline-link" href="'+escape(title.releaseSource)+'" target="_blank" rel="noopener">Release source</a>':'')+'</p>':'')+
     (title.trailer?'<p class="detail-trailer-link" hidden><a class="inline-link" href="https://www.youtube.com/watch?v='+title.trailer+'" target="_blank" rel="noopener">Open trailer on YouTube</a></p>':'')+
     '</div><aside><section><h3>Legal Watch Options</h3><p class="watch-note">'+viewing+'</p>'+
     (archive?'<a class="watch-provider" href="'+escape(archive.url)+'" target="_blank" rel="noopener"><span>'+escape(archive.name)+'<small>Free · US listing</small></span>'+icon('arrow')+'</a>':'')+
@@ -1228,6 +1303,21 @@ const actions = {
     finally{button.disabled=false;}
   },
   profile:showProfile,
+  'notify-title':notifyTitle,
+  'release-toggle':(id,button)=>changeReleaseReminder(id,button,button.dataset.saved!=='true'),
+  'release-remove':(id,button)=>changeReleaseReminder(id,button,false),
+  'release-check':async(_,button)=>{
+    button.disabled=true;
+    const scroll=dialog.scrollTop;
+    try{
+      state.releaseReminders=(await getJson('/api/viewer/releases?check=1')).reminders;
+      if(!dialog.open||!button.isConnected)return;
+      showProfile();
+      dialog.scrollTop=scroll;
+      announce('Release reminders checked.');
+    }catch(error){announce(error.message,true);}
+    finally{button.disabled=false;}
+  },
   support:supportPopup,
   'help-popup':()=>show('<h2>Help &amp; FAQ</h2><div class="faq-list">'+helpContent()+'</div><button type="button" class="button" data-action="support">Open support chat</button>','support'),
   'membership-pause':async(id,button)=>{
