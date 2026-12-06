@@ -1085,8 +1085,15 @@ async function loadWatchOptions(id){
     if(!element.isConnected)return;
     const market=new Intl.DisplayNames(state.language,{type:'region'}).of(state.country);
     if(!data.available){element.textContent='No official provider listing for '+market+' in this catalog.';return;}
-    element.innerHTML='<ul>'+data.groups.map(([label,items])=>'<li><strong>'+escape(label)+'</strong> '+items.map(escape).join(', ')+'</li>').join('')+'</ul>'+
-      '<a href="'+escape(data.link)+'" target="_blank" rel="noopener" class="inline-link">Viewing options in '+escape(market)+'</a><small>Availability data provided by JustWatch via TMDB.</small>';
+    const sources=data.sources||[];
+    const direct=sources.length?'<ul class="direct-watch-providers">'+sources.map(source=>
+      '<li><a class="watch-provider" href="'+escape(source.url)+'" target="_blank" rel="noopener"><span>'+
+        escape(source.name)+'<small>'+escape(source.method)+'</small></span>'+icon('arrow')+'</a></li>').join('')+
+      '</ul><small>Direct links provided by <a class="inline-link" href="https://www.watchmode.com/" target="_blank" rel="noopener">Watchmode</a>.</small>':'';
+    const regional=data.tmdbLink||(data.groups?.length?data.link:null);
+    const fallback=regional?'<ul>'+data.groups.map(([label,items])=>'<li><strong>'+escape(label)+'</strong> '+items.map(escape).join(', ')+'</li>').join('')+'</ul>'+
+      '<a href="'+escape(regional)+'" target="_blank" rel="noopener" class="inline-link">Viewing options in '+escape(market)+'</a><small>Availability data provided by JustWatch via TMDB.</small>':'';
+    element.innerHTML=direct+fallback;
   }catch{if(element.isConnected)element.textContent='Regional providers are temporarily unavailable.';}
 }
 function play() {

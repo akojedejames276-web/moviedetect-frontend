@@ -673,3 +673,5 @@ body:has(#dialog[open]){overflow:hidden}
 .release-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px}
 #dialog[data-panel="release"]{width:min(560px,calc(100% - 26px))}
 [data-theme="light"] .release-card-action{color:#e9ffff}
+
+.direct-watch-providers{list-style:none;padding:0;margin:8px 0;display:grid;gap:6px}
