@@ -882,9 +882,15 @@ function information(path) {
  '<section class="section info-list">'+sections.map(([title,body])=>'<article><h2>'+title+'</h2><p>'+body+'</p></article>').join('')+'</section>';
 }
 function supportLinks(){
-  const links=Object.entries(capabilities.supportChannels||{});
-  return links.length?'<div class="page-actions">'+links.map(([name,url])=>
-    '<a class="button outline" href="'+escape(url)+'" target="_blank" rel="noopener">'+escape(name)+'</a>').join('')+'</div>':'';
+  const {email,phone}=capabilities.supportContact||{};
+  const direct=[
+    email?'<a class="button outline" href="mailto:'+escape(email)+'">'+escape(email)+'</a>':'',
+    phone?'<a class="button outline" href="tel:'+escape(phone)+'">'+escape(phone)+'</a>':''
+  ];
+  const external=Object.entries(capabilities.supportChannels||{}).map(([name,url])=>
+    '<a class="button outline" href="'+escape(url)+'" target="_blank" rel="noopener">'+escape(name)+'</a>');
+  const links=[...direct,...external].filter(Boolean);
+  return links.length?'<div class="page-actions">'+links.join('')+'</div>':'';
 }
 function supportForm(){
   return '<form id="contact-form" class="stack-form"><h2>Send a message</h2>'+
@@ -900,7 +906,7 @@ function supportPopup(){
     '<section class="support-chat"><h3>Support assistant</h3><div class="assistant-messages" role="log" aria-label="Support conversation"></div>'+
     '<form id="support-chat-form"><label>Your question<input name="question" required maxlength="500" placeholder="Playback, payments, or your account"></label>'+
     '<button class="button" type="submit">Send</button></form></section>'+
-    '<details class="support-contact"><summary>Contact the team</summary>'+supportForm()+supportLinks()+'</details>'+
+    '<details class="support-contact"><summary>Contact the team</summary>'+supportLinks()+supportForm()+'</details>'+
     '<button type="button" class="button outline" data-action="help-popup">Browse Help &amp; FAQ</button></section>','support');
 }
 function helpContent(){
