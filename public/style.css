@@ -608,3 +608,24 @@ body:has(#dialog[open]){overflow:hidden}
  .hero-title-overlay{width:100%}
  .hero-search .hero-dismiss{top:-29px}
 }
+
+.profile-heading{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+.profile-avatar{width:72px;height:72px;display:grid;place-items:center;object-fit:cover;border-radius:50%;background:var(--panel);border:1px solid var(--line);color:var(--text);font-size:32px}
+.profile-grid{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);align-items:start;gap:18px}
+.profile-panel,.payment-history li,.billing-reminder{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px}
+.profile-panel p{margin-top:8px}
+.profile-panel button{margin-top:12px}
+.payment-history{list-style:none;padding:0;display:grid;gap:8px}
+.payment-history li{display:flex;justify-content:space-between;gap:12px;align-items:center}
+.payment-history small{display:block;color:var(--muted)}
+.billing-reminder{margin:14px 0}
+@media(max-width:680px){.profile-grid{grid-template-columns:1fr}}
+
+:root[data-theme="light"]{color-scheme:light;--bg:#f4f8f8;--panel:#fff;--line:#bdcfce;--muted:#40565b;--text:#14282c;--teal:#087a70;--ink:#fff}
+[data-theme="light"] :is(#header,#footer,dialog,.reference-band,.stack-form,.plan-card,.profile-panel,.auth-page,.auth-card,.footer-help,.section .empty,.catalog-hero,.info-list article,.reference-contact article){background:var(--panel);border-color:var(--line);color:var(--text)}
+[data-theme="light"] :is(input,select,textarea):not(.hero-search *){background:#f4f9f8;border-color:var(--line);color:var(--text)}
+[data-theme="light"] :is(.hero-title-card,.hero-search,.hero-controls,.rail-card){--text:#f5f7fa;--muted:#b8c6ca;--teal:#4de2d0;--ink:#062622;color:var(--text)}
+[data-theme="light"] .home-hero{--bg:#090c10}
+[data-theme="light"] :is(.result-screen,.assistant-panel,.cinematic-detail,.live-stage,.comparison-card){--text:#f5f7fa;--muted:#b8c6ca;--teal:#4de2d0;--ink:#062622}
+[data-theme="light"] #dialog:is(.results-dialog,.cinematic-detail){background:#10191d;color:#f5f7fa}
+[data-theme="light"] .comparison-card{--text:#14282c;--muted:#40565b;--teal:#087a70;--ink:#fff}

@@ -17,7 +17,7 @@ const [{titles,prices,plans,premiumPrices={},playable=[]}, capabilities, liveFee
 ]);
 const routeNames = ['Home','Movies','TV Shows','Watchlist','Live'];
 const routes = ['/','/movies','/tv-shows','/watchlist','/sports'];
-const pagePaths = [...routes,'/genres','/detect','/watch','/live','/library','/plans','/pricing','/signin','/signup','/profile','/forgot-password','/reset-password','/recover','/status','/contact',...Object.keys(info)];
+const pagePaths = [...routes,'/genres','/detect','/watch','/live','/library','/plans','/pricing','/signin','/signup','/profile','/forgot-password','/reset-password','/verify-email','/recover','/status','/contact',...Object.keys(info)];
 const footerGroups = {
   Product:[['Home','/'],['Movies','/movies'],['TV Shows','/tv-shows'],['Genres','/genres'],['Pricing','/pricing']],
   Features:[['Movie Search','/movies'],['TV Search','/tv-shows'],['Watchlist','/watchlist'],['Help & FAQ','/help'],['Pricing','/pricing']],
@@ -43,7 +43,7 @@ const state = {
   language:load('language','en'),currency:load('currency','USD'),country:load('country',initialCountry()),
   saved:load('saved',[]), reminder:load('reminder',[]),progress:{},offline:!navigator.onLine,
   user:await fetch('/api/auth/me').then(response=>response.json()).then(data=>data.user).catch(()=>null),
-  clue:'', matches:null, followUp:'', engine:'', memberships:[], hero:0, filter:'All', category:'All', eventStatus:'Upcoming'
+  clue:'', matches:null, followUp:'', engine:'', memberships:[], payments:[], hero:0, filter:'All', category:'All', eventStatus:'Upcoming'
 };
 const features = [
   {id:'avatar', image:'avatar-backdrop'},
@@ -263,6 +263,7 @@ async function refreshLiveEvents(){
 }
 function renderChrome() {
   document.documentElement.lang = state.language;
+  document.documentElement.dataset.theme=state.user?.theme||load('theme','dark');
   updateConnection();
   document.querySelector('#header').innerHTML = '<div class="header-inner">'+brand()+
     '<nav aria-label="Main navigation">'+routes.map((path,i)=>'<a href="'+path+'" data-nav '+(route()===path?'aria-current="page"':'')+'>'+t(routeNames[i])+'</a>').join('')+'</nav>'+
@@ -724,10 +725,52 @@ function profile() {
   (member.nextDue?'<p>'+formatMoney(member.amountDue,member.currency)+' due '+formatDate(member.nextDue)+'</p>':'')+
   (member.canPay?'<button class="button" data-action="pay-installment" data-value="'+member.id+'">Pay installment</button>':'')+'</article>').join('');
  const payment=new URLSearchParams(location.search).get('payment');
- return '<section class="page-heading"><h1>Profile</h1><p>'+escape(state.user.name)+' · '+escape(state.user.email)+'</p>'+
+ const user=state.user;
+ const avatar=user.avatar?'<img class="profile-avatar" alt="" src="'+escape(user.avatar)+'">':
+   '<span class="profile-avatar" aria-hidden="true">'+escape(Array.from(user.name)[0]?.toUpperCase()||'?')+'</span>';
+ const due=user.installmentReminders?state.memberships.find(member=>member.nextDue&&!member.sandbox&&Date.parse(member.nextDue)-Date.now()<=7*86400000&&
+   (member.canPay||Date.parse(member.nextDue)>Date.now())):null;
+ const payments=state.payments.map(record=>'<li><span><strong>'+escape(record.plan)+'</strong>'+
+   (record.installment?' · Installment '+record.installment:'')+'<small>'+(record.paidAt?formatDate(record.paidAt):'Date unavailable')+
+   ' · '+(record.sandbox?'Test payment':'Paid')+'</small></span><div><strong>'+formatMoney(record.amount,record.currency)+'</strong>'+
+   (record.receipt?'<button type="button" class="plain inline-link" data-action="receipt" data-value="'+escape(record.receipt)+'">Receipt</button>':'')+'</div></li>').join('');
+ return '<section class="page-heading profile-heading">'+avatar+'<div><h1>Profile</h1><p>'+escape(user.name)+' · '+escape(user.email)+'</p></div>'+
  (payment==='return'?'<p>Payment status updates after the provider confirms it. Refresh to check again.</p>':'')+
- '</section><section class="section page-actions"><a class="button outline" href="/watchlist" data-nav>Watchlist</a><a class="button outline" href="/pricing" data-nav>Plans</a><button class="button outline" data-action="settings">Language and currency</button><button class="button" data-action="signout">Sign out</button></section>'+
- '<section class="section"><h2>Memberships</h2>'+(membershipCards?'<div class="plan-grid">'+membershipCards+'</div>':'<p class="empty">No memberships yet.</p>')+'</section>';
+ '</section><section class="section page-actions"><a class="button outline" href="/watchlist" data-nav>Watchlist</a><button class="button outline" data-action="plans">Plans</button><button class="button outline" data-action="settings">Language and currency</button><button class="button" data-action="signout">Sign out</button></section>'+
+ '<section class="section profile-grid"><form id="profile-form" class="stack-form"><h2>Account settings</h2>'+
+ '<label>Display name<input name="name" value="'+escape(user.name)+'" required maxlength="100" autocomplete="name"></label>'+
+ '<label>Profile picture<input name="avatar" type="file" accept="image/jpeg,image/png,image/webp"></label>'+
+ (user.avatar?'<label class="check-label"><input name="removeAvatar" type="checkbox"> Remove current picture</label>':'')+
+ '<label>Theme<select name="theme">'+['dark','light'].map(theme=>'<option value="'+theme+'" '+(theme===(user.theme||load('theme','dark'))?'selected':'')+'>'+theme[0].toUpperCase()+theme.slice(1)+'</option>').join('')+'</select></label>'+
+ '<label class="check-label"><input name="installmentReminders" type="checkbox" '+(user.installmentReminders?'checked':'')+'> Show upcoming installment reminders in Profile</label>'+
+ '<p class="form-status" role="status"></p><button class="button" type="submit">Save changes</button></form>'+
+ '<article class="profile-panel"><h2>Email verification</h2><p>'+escape(user.email)+'</p><p>'+(user.emailVerified?'Verified':'Awaiting verification')+'</p>'+
+ (!user.emailVerified?(capabilities.email?'<button class="button outline" data-action="verify-email-request">Send verification link</button>':'<p>Verification email is currently unavailable.</p>'):'')+
+ '<p><a class="inline-link" href="/forgot-password" data-nav>Reset password</a></p></article></section>'+
+ '<section class="section"><h2>Billing</h2>'+(due?'<p class="billing-reminder" role="status">Installment reminder · '+formatMoney(due.amountDue,due.currency)+' due '+formatDate(due.nextDue)+'</p>':'')+
+ '<h3>Memberships</h3>'+(membershipCards?'<div class="plan-grid">'+membershipCards+'</div>':'<p class="empty">No memberships yet.</p>')+
+ '<h3>Payment history</h3>'+(payments?'<ul class="payment-history">'+payments+'</ul>':'<p class="empty">No payments recorded.</p>')+'</section>';
+}
+function verifyEmail(){
+  const token=location.hash.slice(1);
+  return '<section class="page-heading"><h1>Verify your email</h1></section><section class="section">'+
+    (/^[a-f0-9]{64}$/.test(token)?'<form id="verify-email-form" class="stack-form"><p>Confirm the email address associated with this verification link.</p>'+
+      '<p class="form-status" role="status"></p><button class="button" type="submit">Verify email</button></form>':
+      '<p>Open the verification link from your inbox.</p>')+'</section>';
+}
+async function profilePicture(file){
+  if(!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>8*1024*1024)
+    throw new Error('Choose a JPEG, PNG, or WebP image under 8 MB.');
+  const image=await createImageBitmap(file).catch(()=>{throw new Error('The picture could not be opened.');});
+  try{
+    const canvas=document.createElement('canvas');
+    canvas.width=192;canvas.height=192;
+    const size=Math.min(image.width,image.height);
+    const ctx=canvas.getContext('2d');
+    ctx.fillStyle='#101820';ctx.fillRect(0,0,192,192);
+    ctx.drawImage(image,(image.width-size)/2,(image.height-size)/2,size,size,0,0,192,192);
+    return canvas.toDataURL('image/jpeg',0.82);
+  }finally{image.close();}
 }
 function information(path) {
  const [heading,intro,sections]=info[path];
@@ -759,7 +802,7 @@ function systemStatus() {
  return '<section class="page-heading"><h1>System Status</h1><p>Current capabilities of the MovieDetect preview.</p><div class="page-actions"><a class="button" href="/api/health">Health Check</a><a class="button outline" href="/contact" data-nav>Contact Support</a></div></section>'+
  '<section class="section event-grid">'+components.map(([name,description])=>'<article class="event-card"><h2>'+name+'</h2><p>'+description+'</p></article>').join('')+'</section>';
 }
-const views = {'/':home,'/detect':()=>detectBox(),'/watch':()=>watch(),'/movies':()=>watch('movie'),'/tv-shows':()=>watch('tv'),'/genres':genres,'/live':live,'/sports':live,'/library':library,'/watchlist':library,'/plans':()=>pricing(),'/pricing':referencePricing,'/profile':profile,'/signin':()=>authPage(),'/signup':()=>authPage(true),'/contact':contact,'/forgot-password':recovery,'/reset-password':recovery,'/recover':recovery,'/status':systemStatus};
+const views = {'/':home,'/detect':()=>detectBox(),'/watch':()=>watch(),'/movies':()=>watch('movie'),'/tv-shows':()=>watch('tv'),'/genres':genres,'/live':live,'/sports':live,'/library':library,'/watchlist':library,'/plans':()=>pricing(),'/pricing':referencePricing,'/profile':profile,'/signin':()=>authPage(),'/signup':()=>authPage(true),'/contact':contact,'/forgot-password':recovery,'/reset-password':recovery,'/verify-email':verifyEmail,'/recover':recovery,'/status':systemStatus};
 for (const path of Object.keys(info)) views[path]=()=>information(path);
 function render() {
   const path=route();
@@ -947,7 +990,9 @@ async function openStream(kind,id) {
 let quoteVersion = 0;
 let activeQuote;
 async function refreshMemberships() {
-  state.memberships=state.user?await getJson('/api/billing/memberships').then(data=>data.memberships).catch(()=>[]):[];
+  const data=state.user?await getJson('/api/billing/memberships').catch(()=>null):null;
+  state.memberships=data?.memberships||[];
+  state.payments=data?.payments||[];
 }
 async function checkout(plan,split=false,term=3) {
   const version=++quoteVersion;
@@ -1089,10 +1134,28 @@ function listenForClue(button){
   catch {voiceCapture=null;button.disabled=false;status.textContent='Speech recognition is unavailable.';}
 }
 const actions = {
+  receipt:async(path,button)=>{
+    button.disabled=true;
+    try{
+      const {url}=await getJson(path);
+      const receipt=new URL(url);
+      if(receipt.protocol!=='https:'||receipt.hostname!=='pay.stripe.com')throw new Error('The receipt is unavailable.');
+      location.assign(receipt.href);
+    }catch(error){announce(error.message,true);}
+    finally{button.disabled=false;}
+  },
+  'verify-email-request':async(_,button)=>{
+    button.disabled=true;
+    try{
+      const result=await post('/api/auth/verification/request');
+      announce(result.verified?'Your email is already verified.':'Check your inbox for the verification link.');
+    }catch(error){announce(error.message,true);}
+    finally{button.disabled=false;}
+  },
   settings, assistant, trailer, plans:()=>show(pricing(true),'plans'),
   'mobile-menu':()=>show('<h2>MovieDetect</h2><div class="mobile-nav-links">'+routes.map((path,i)=>'<a data-nav href="'+path+'">'+t(routeNames[i])+'</a>').join('')+
     '<button type="button" class="button outline" data-action="settings">'+t('Language and currency')+'</button>'+installButton('plain')+(state.user?'<a data-nav href="/profile">Profile</a>':'<a data-nav href="/signin">Sign In</a><a data-nav href="/signup">Get Started</a>')+'</div>','drawer'), install:installApp, title:id=>detail(id), play, event:eventDetail,
-  signout:async()=>{try{await post('/api/auth/signout');state.user=null;state.memberships=[];pendingCheckout=null;resetViewer();navigate('/');}catch(error){announce(error.message);}}, close:closePanel,
+  signout:async()=>{try{await post('/api/auth/signout');state.user=null;state.memberships=[];state.payments=[];pendingCheckout=null;resetViewer();navigate('/');}catch(error){announce(error.message);}}, close:closePanel,
   mode:useMode,'voice-listen':(_,button)=>listenForClue(button),
   'stream-title':id=>openStream('title',id),'stream-event':id=>openStream('event',id),
   'confirm-quote':(_,button)=>payMembership(activeQuote,button),
@@ -1227,6 +1290,32 @@ document.addEventListener('submit',async event=>{
     finally{button.disabled=false;}
     return;
   }
+  if(form.id==='profile-form'||form.id==='verify-email-form'){
+    event.preventDefault();
+    const button=form.querySelector('button[type="submit"]');
+    const status=form.querySelector('.form-status');
+    button.disabled=true;status.textContent='';
+    try{
+      if(form.id==='profile-form'){
+        const data=new FormData(form);
+        const payload={name:data.get('name'),theme:data.get('theme'),installmentReminders:data.has('installmentReminders')};
+        const file=data.get('avatar');
+        if(file?.size)payload.avatar=await profilePicture(file);
+        else if(data.has('removeAvatar'))payload.avatar='';
+        state.user=(await post('/api/auth/profile',payload)).user;
+        render();
+        main.querySelector('#profile-form .form-status').textContent='Profile saved.';
+      }else{
+        await post('/api/auth/verification/confirm',{token:location.hash.slice(1)});
+        state.user=(await getJson('/api/auth/me')).user;
+        history.replaceState(null,'',state.user?'/profile':'/signin');
+        render();
+        announce('Email verified.');
+      }
+    }catch(error){status.textContent=error.message;}
+    finally{button.disabled=false;}
+    return;
+  }
   if(form.id==='settings-form'){
     event.preventDefault();
     const data=Object.fromEntries(new FormData(form));
@@ -1304,7 +1393,7 @@ document.addEventListener('submit',async event=>{
     } else if(form.id==='reset-form'){
      if(payload.password!==payload.confirmation)throw new Error('The passwords must match.');
      await post('/api/auth/reset',{token:location.hash.slice(1),password:payload.password});
-     state.user=null;state.memberships=[];resetViewer();history.replaceState(null,'','/signin');navigate('/signin');
+     state.user=null;state.memberships=[];state.payments=[];resetViewer();history.replaceState(null,'','/signin');navigate('/signin');
      announce('Password reset. Sign in with your new password.');
     } else {
      const clue=payload.clue.trim();
