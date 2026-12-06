@@ -702,7 +702,7 @@ function watch(kind='all') {
   const heading=upcomingOnly?'Coming Soon':free?'Watch Free':kind==='tv'?'TV Shows':kind==='movie'?'Discover Movies':t('Explore the catalog');
   const intro=kind==='tv'?'Find series by title, story clues, mood, and watch interest.':'Search movie titles and clues, then open trailers and available watch options.';
   const featured=kind!=='all'?hero(heading):'';
-  return featured+'<section class="catalog-hero '+(kind==='tv'?'catalog-tv':'')+'"><div class="page-heading reference-intro">'+
+  return featured+(kind==='movie'&&browseShelves?freeMovieSection():'')+'<section class="catalog-hero '+(kind==='tv'?'catalog-tv':'')+'"><div class="page-heading reference-intro">'+
     (featured?'':'<h1>'+heading+'</h1>')+'<p>'+intro+'</p>'+
     (kind==='movie'?'<p class="catalog-spotlight">Trending now: <button type="button" class="plain" data-action="title" data-value="blade">Blade Runner 2049</button></p>':'')+'</div><div class="section catalog-controls">'+
     '<form id="catalog-search" class="catalog-search"><div class="catalog-query"><input name="q" type="search" aria-label="Search catalog" placeholder="'+(kind==='tv'?'Filter loaded TV shows…':'Describe a scene, title, actor, or mood…')+'" value="'+escape(query)+'"><button class="button">'+icon('search')+' Search</button></div>'+
@@ -1077,10 +1077,11 @@ function detail(id,{fromResults=false,scroll=0,focus=''}={}) {
   const official=title.officialProvider;
   const viewing=archive?'Free viewing is listed with an external provider.':canPlay?'Playback is available to eligible viewers in MovieDetect.':title.sample?'This open film preview is available in MovieDetect.':title.trailer?'No verified watch provider is available yet. You can watch the trailer.':'No verified viewing option is available for this title.';
   const resume=resumePosition(id);
-  const action=canPlay?'<button type="button" class="button" data-action="detail-stream" data-value="'+id+'">'+icon('play')+' '+(resume?'Resume':id==='bunny'?'Watch full film free':'Watch now')+'</button>':
+  const action=canPlay?'<button type="button" class="button" data-action="detail-stream" data-value="'+id+'">'+icon('play')+' '+(resume?'Resume':title.openFilm?'Watch full film free':'Watch now')+'</button>':
     archive?'<a class="button" href="'+escape(archive.url)+'" target="_blank" rel="noopener">'+icon('play')+' Watch on '+escape(archive.name)+'</a>':
     title.sample?'<button type="button" class="button" data-action="detail-sample" data-value="'+id+'">'+icon('play')+' '+(resume?'Resume sample':t('Watch the sample'))+'</button>':
-    title.trailer?'<button type="button" class="button" data-action="inline-trailer" data-value="'+id+'">'+icon('play')+' Play Trailer</button>':'';
+    (capabilities.watchProviders||official?'<button type="button" class="button" data-action="official-watch">Find where to watch</button>':'')+
+    (title.trailer?'<button type="button" class="button outline" data-action="inline-trailer" data-value="'+id+'">'+icon('play')+' Play Trailer</button>':'');
   const bannerTrailer=title.trailer?'<button type="button" aria-label="Play trailer for '+escape(title.title)+'" class="banner-trailer-play" data-action="inline-trailer" data-value="'+id+'">'+icon('play')+'</button>':'';
   const rating=title.rating?'<div class="catalog-rating"><span>Catalog rating</span><strong><b aria-hidden="true">★</b> '+title.rating+'/10</strong></div>':'<p>No catalog rating available.</p>';
   const similar=titles.filter(item=>item.id!==id&&item.type===title.type&&(item.genres||[item.genre]).some(genre=>(title.genres||[title.genre]).includes(genre)))
@@ -1100,7 +1101,7 @@ function detail(id,{fromResults=false,scroll=0,focus=''}={}) {
     '</div><aside><details class="watch-options-dropdown"><summary>Legal Watch Options</summary><div class="watch-options-scroll" role="region" aria-label="Provider listings" tabindex="0"><p class="watch-note">'+viewing+'</p>'+
     (archive?'<a class="watch-provider" href="'+escape(archive.url)+'" target="_blank" rel="noopener"><span>'+escape(archive.name)+'<small>Free · US listing</small></span>'+icon('arrow')+'</a>':'')+
     (official?'<a class="watch-provider" href="'+escape(official.url)+'" target="_blank" rel="noopener"><span>'+escape(official.name)+'<small>Official provider · subscription may apply</small></span>'+icon('arrow')+'</a>':'')+
-    (title.attribution?'<p>'+escape(title.attribution)+' <a class="inline-link" href="https://peach.blender.org/about/" target="_blank" rel="noopener">License</a></p>':'')+
+    (title.attribution?'<p>'+escape(title.attribution)+' <a class="inline-link" href="'+escape(title.licenseSource||'https://peach.blender.org/about/')+'" target="_blank" rel="noopener">License</a></p>':'')+
     '<div class="regional-providers" data-watch-id="'+id+'"></div></div></details><section><h3>Ratings &amp; Reviews</h3>'+rating+'</section></aside></div>'+(similar.length?'<section class="detail-similar"><h3>Similar titles</h3>'+cards(similar)+'</section>':'')+
     '<div class="detail-rails"><div data-title-recommendations>'+recommendationsRail(picks)+'</div>'+shelf('Trending Now',trending,null)+'</div></article>','detail');
   loadTitleRecommendations(id);
@@ -1199,17 +1200,40 @@ async function openStream(kind,id) {
     if(!response.ok)throw new Error(data.error);
     const source=data.stream;
     if(source.type==='youtube'){
-      show('<h2>'+escape(title)+'</h2><iframe class="trailer full-player" title="'+escape(title)+'" src="https://www.youtube-nocookie.com/embed/'+source.id+'" allow="autoplay; encrypted-media; fullscreen" allowfullscreen></iframe><a class="inline-link" href="https://www.youtube.com/watch?v='+source.id+'" target="_blank" rel="noopener">Open on YouTube</a>'+(kind==='title'&&titleById(id)?.attribution?'<p>'+escape(titleById(id).attribution)+'</p>':''),'stream');
+      const film=kind==='title'?titleById(id):null;
+      const embed='https://www.youtube-nocookie.com/embed/'+source.id+'?'+new URLSearchParams({playsinline:'1',cc_lang_pref:state.language});
+      const credit=film?.attribution&&film.licenseSource?'<p>'+escape(film.attribution)+' · <a class="inline-link" href="'+
+        escape(film.licenseSource)+'" target="_blank" rel="noopener">License and film credits</a></p>':'';
+      show('<h2>'+escape(title)+'</h2><iframe class="trailer full-player" title="'+escape(title)+'" src="'+escape(embed)+
+        '" allow="autoplay; encrypted-media; fullscreen" allowfullscreen></iframe><a class="inline-link" href="https://www.youtube.com/watch?v='+
+        source.id+'" target="_blank" rel="noopener">Open on YouTube</a>'+credit,'stream');
       return;
     }
     if(source.type==='provider'){
       show('<h2>'+escape(title)+'</h2><a class="button" href="'+escape(source.url)+'" target="_blank" rel="noopener">Open official provider</a>');
       return;
     }
-    show('<h2>'+escape(title)+'</h2><video class="full-player" controls playsinline preload="metadata" aria-label="'+escape(title)+'"></video><p class="form-status" role="status"></p>','stream');
+    const subtitles=source.subtitles||[];
+    const tracks=subtitles.map(track=>'<track kind="'+escape(track.kind)+'" src="'+escape(track.url)+'" srclang="'+
+      escape(track.language)+'" label="'+escape(track.label)+'">').join('');
+    const picker=subtitles.length?'<label class="subtitle-picker">Subtitles <select aria-label="Subtitle language">'+
+      '<option value="">Off</option>'+subtitles.map((track,index)=>'<option value="'+index+'">'+escape(track.label)+'</option>').join('')+
+      '</select></label>':'';
+    show('<h2>'+escape(title)+'</h2><video class="full-player" controls playsinline preload="metadata"'+
+      (tracks?' crossorigin="anonymous"':'')+' aria-label="'+escape(title)+'">'+tracks+'</video>'+picker+
+      '<p class="form-status" role="status"></p>','stream');
     slot=modal.firstElementChild;
     const video=modal.querySelector('video');
     const status=modal.querySelector('.form-status');
+    const select=modal.querySelector('.subtitle-picker select');
+    if(select){
+      select.addEventListener('change',()=>{
+        const selected=select.value===''?null:video.querySelectorAll('track')[Number(select.value)]?.track;
+        for(const track of video.textTracks){
+          if(track.kind==='subtitles'||track.kind==='captions')track.mode=track===selected?'showing':'disabled';
+        }
+      });
+    }
     if(kind==='title')trackPlayback(video,id);
     video.addEventListener('error',()=>{status.textContent='Playback failed. Close this player and try again.';});
     if(source.type==='hls' && !video.canPlayType('application/vnd.apple.mpegurl')){
@@ -1474,7 +1498,15 @@ const actions = {
   save:saveTitle,'result-save':saveTitle,
   'result-title':openResultView,'result-info':openResultView,
   'result-refine':()=>showResults({withAssistant:true}),
-  'inline-trailer':playInlineTrailer,'title-feedback':feedback,
+  'official-watch':()=>{
+    const options=modal.querySelector('.watch-options-dropdown');
+    if(!options)return;
+    options.open=true;
+    const summary=options.querySelector('summary');
+    summary.scrollIntoView({block:'nearest'});
+    summary.focus({preventScroll:true});
+  },
+    'inline-trailer':playInlineTrailer,'title-feedback':feedback,
   'detail-stream':(id,button)=>detailPlayback(id,'stream',button),
   'detail-sample':(id,button)=>detailPlayback(id,'sample',button),
   'copy-title':async id=>{
