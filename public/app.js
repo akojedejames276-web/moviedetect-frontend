@@ -649,13 +649,14 @@ function homeEvents(){
     '<div class="event-shortcuts">'+['Football','Basketball','Baseball','Soccer','Tennis','Golf','Hockey','Boxing'].map(category=>'<a href="/sports?category='+category+'" data-nav><span aria-hidden="true"></span>'+category+'</a>').join('')+'</div></div></section>';
 }
 const freeMoviesByRegion=new Map();
-function freeMovieSection(full=false){
+function freeMovieSection(full=false,external=false){
   const label=full?'h1':'h2';
   const market=new Intl.DisplayNames(state.language,{type:'region'}).of(state.country)||state.country;
-  return '<section class="section free-movies'+(full?'':' home-shelf')+'"><div class="section-head"><div><'+label+'>Watch Free</'+label+'><p>'+escape(market)+'</p></div>'+
-    (full?'<button type="button" class="button outline" data-action="settings">Change viewing region</button>':
+  return '<section class="section free-movies'+(full?'':' home-shelf')+'"><div class="section-head"><div><'+label+'>'+(external?'Free on other services':'Watch Free')+'</'+label+'><p>'+escape(market)+'</p></div>'+
+    (full?'<div class="shelf-actions"><a data-nav href="/watch?free=1'+(external?'':'&amp;source=providers')+'">'+
+      (external?'Watch in MovieDetect':'Browse free provider listings')+'</a><button type="button" class="button outline" data-action="settings">Change viewing region</button></div>':
       '<a data-nav href="/watch?free=1">View all '+icon('arrow')+'</a>')+'</div>'+
-    '<div data-free-movies="'+(full?'grid':'shelf')+'"><p role="status">Checking free viewing options…</p></div></section>';
+    '<div data-free-movies="'+(full?'grid':'shelf')+'" data-free-scope="'+(external?'all':'in-app')+'"><p role="status">Checking free viewing options…</p></div></section>';
 }
 function freeMovieCard(item){
   const known=item.id&&titleById(item.id);
@@ -666,10 +667,10 @@ function freeMovieCard(item){
   return '<article class="free-movie-card"><img src="'+escape(art)+'" alt="" loading="lazy" referrerpolicy="no-referrer">'+
     '<div><h3>'+escape(item.title)+'</h3><p>'+item.year+' · '+(item.method==='With ads'?'Free with ads':'Free')+'</p>'+action+'</div></article>';
 }
-function freeMoviesPage(country,page=1){
-  const key=country+':'+page;
+function freeMoviesPage(country,page=1,scope='all'){
+  const key=country+':'+scope+':'+page;
   if(!freeMoviesByRegion.has(key)){
-    const request=getJson('/api/watch-free?'+new URLSearchParams({country,page})).catch(error=>{
+    const request=getJson('/api/watch-free?'+new URLSearchParams({country,page,scope})).catch(error=>{
       freeMoviesByRegion.delete(key);
       throw error;
     });
@@ -683,13 +684,14 @@ function nextFreeMovies(page){
 function loadFreeMovies(){
   const section=main.querySelector('[data-free-movies]');
   if(!section)return;
-  void freeMoviesPage(state.country).then(data=>{
+  const scope=section.dataset.freeScope;
+  void freeMoviesPage(state.country,1,scope).then(data=>{
     if(!section.isConnected)return;
-    const items=data.movies;
+    const items=data.movies.filter(item=>scope==='in-app'?item.kind==='in-app':item.kind==='external');
     const shelf=section.dataset.freeMovies==='shelf';
     if(shelf&&items.length>1)section.previousElementSibling.insertAdjacentHTML('beforeend',railButtons());
     section.innerHTML=(items.length||data.nextPage&&!shelf?'<div class="poster-grid free-movie-grid">'+items.map(freeMovieCard).join('')+'</div>'+
-      '<small>Regional availability via <a href="https://www.watchmode.com/" target="_blank" rel="noopener">Watchmode</a>.</small>':
+      (scope==='all'?'<small>Regional availability via <a href="https://www.watchmode.com/" target="_blank" rel="noopener">Watchmode</a>.</small>':''):
       '<p class="empty">No free viewing options are listed for this region.</p>')+
       (shelf?'':'<div class="more-free-movies">'+nextFreeMovies(data.nextPage)+'</div>');
   }).catch(()=>{
@@ -702,9 +704,10 @@ async function loadMoreFreeMovies(page,button){
   try{
     const data=await freeMoviesPage(state.country,page);
     if(!section.isConnected)return;
-    section.querySelector('.free-movie-grid').insertAdjacentHTML('beforeend',data.movies.map(freeMovieCard).join(''));
+    const items=data.movies.filter(item=>item.kind==='external');
+    section.querySelector('.free-movie-grid').insertAdjacentHTML('beforeend',items.map(freeMovieCard).join(''));
     button.parentElement.innerHTML=nextFreeMovies(data.nextPage);
-    announce(data.movies.length?data.movies.length+' more free movies loaded.':'No verified free links on this page.');
+    announce(items.length?items.length+' more free movies loaded.':'No verified free links on this page.');
   }catch(error){announce(error.message,true);}
   finally{button.disabled=false;}
 }
@@ -719,7 +722,7 @@ function watch(kind='all') {
   const genre=params.get('genre');
   const production=params.get('country')||'';
   const free=params.get('free')==='1';
-  if(free&&kind==='all')return freeMovieSection(true);
+  if(free&&kind==='all')return freeMovieSection(true,params.get('source')==='providers');
   const upcomingOnly=params.get('upcoming')==='1';
   const countryNames=new Intl.DisplayNames(state.language,{type:'region'});
   const countryOptions=[...new Set(items.flatMap(title=>title.productionCountries||[]))]
