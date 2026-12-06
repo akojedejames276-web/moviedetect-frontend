@@ -66,7 +66,7 @@ h1{font-size:clamp(34px,5vw,57px);line-height:1.05;letter-spacing:-.06em}
 .section-head a svg{width:16px}
 .poster-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:16px}
 .poster-card{display:block;min-width:0;text-align:left;background:transparent;border:0;padding:0;color:var(--text)}
-.poster-card img{display:block;width:100%;aspect-ratio:2/3;object-fit:cover;border-radius:10px;border:1px solid #293540;background:#172731}
+.poster-card img{display:block;width:100%;aspect-ratio:5/8;object-fit:cover;border-radius:10px;border:1px solid #293540;background:#172731}
 .poster-card:hover img{border-color:var(--teal)}
 .poster-card>span{display:block;font-weight:600;margin:8px 0 3px}
 small,.subtle{color:var(--muted)}
@@ -235,7 +235,7 @@ dialog .button{margin:4px 5px 4px 0}
 .hero-visual iframe.is-playing{opacity:1}
 
 .home-shelf .poster-grid{grid-auto-columns:calc((100% - 105px)/4);padding:3px 2px 9px}
-.rail-card{position:relative;isolation:isolate;min-width:0;aspect-ratio:3/4;border:1px solid #3765626b;border-radius:17px;background:#070a0c;overflow:hidden;scroll-snap-align:start}
+.rail-card{position:relative;isolation:isolate;min-width:0;aspect-ratio:7/10;border:1px solid #3765626b;border-radius:17px;background:#070a0c;overflow:hidden;scroll-snap-align:start}
 .rail-card>img,.card-video,.card-open{position:absolute;inset:0;width:100%;height:100%}
 .rail-card>img{object-fit:cover}
 .rail-card::after{content:"";position:absolute;inset:44% 0 0;background:linear-gradient(transparent,#000e);pointer-events:none;z-index:1}
@@ -296,7 +296,7 @@ dialog .button{margin:4px 5px 4px 0}
 .hero-title-card{background:#0409097a;backdrop-filter:blur(9px);border-color:#a1c8c544;text-shadow:0 1px 5px #000}
 .section:has(>.poster-grid)>h2{margin-bottom:14px}
 .catalog-results{margin-top:0}
-.poster-grid:not(.home-shelf .poster-grid) .rail-card{aspect-ratio:2/3}
+.poster-grid:not(.home-shelf .poster-grid) .rail-card{aspect-ratio:5/8}
 @media(prefers-reduced-motion:reduce){#header{transition:none}}
 
 #media-clue-form input,#voice-clue-form textarea{width:100%;padding:11px;border:1px solid var(--line);border-radius:8px;background:#0e141b;color:var(--text)}
