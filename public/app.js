@@ -547,8 +547,11 @@ function watchlistButton(id,action='save'){
   const saved=savedTitle(id);
   return '<button type="button" class="button outline" data-action="'+action+'" data-value="'+id+'" aria-pressed="'+saved+'">'+icon(saved?'check':'plus')+' '+(saved?'Saved to Watchlist':'Add to Watchlist')+'</button>';
 }
+function railButtons(){
+  return '<div class="rail-controls"><button class="icon-button" type="button" data-action="rail-prev" aria-label="Previous titles">'+icon('left')+'</button><button class="icon-button" type="button" data-action="rail-next" aria-label="Next titles">'+icon('right')+'</button></div>';
+}
 function shelf(label,items,path='/movies',options={}) {
-  const buttons=items.length>1?'<div class="rail-controls"><button class="icon-button" type="button" data-action="rail-prev" aria-label="Previous titles">'+icon('left')+'</button><button class="icon-button" type="button" data-action="rail-next" aria-label="Next titles">'+icon('right')+'</button></div>':'';
+  const buttons=items.length>1?railButtons():'';
   return '<section class="section home-shelf"'+(options.id?' id="'+options.id+'"':'')+'><div class="section-head"><h2>'+label+'</h2><div class="shelf-actions">'+(path?'<a href="'+path+'" data-nav>'+t('View all')+' '+icon('arrow')+'</a>':'')+buttons+'</div></div>'+(items.length?cards(items,{featured:true,upcoming:options.upcoming}):'<p class="empty">No upcoming releases are scheduled for this market.</p>')+'</section>';
 }
 function moveRail(button,direction) {
@@ -587,8 +590,7 @@ function home() {
     ['Animation',byGenre('Animation'),'/movies?genre=Animation'],
     ['Drama',byGenre('Drama'),'/movies?genre=Drama'],
     ['Comedy',byGenre('Comedy'),'/movies?genre=Comedy'],
-    ['Mystery & Thrillers',byGenre('Mystery','Thriller','Horror')],
-    ['Watch Free',[...movies.filter(title=>title.freeProvider?.market===state.country),...movies.filter(title=>title.sample)],'/watch?free=1']
+    ['Mystery & Thrillers',byGenre('Mystery','Thriller','Horror')]
   ];
   const seriesRows=[
     ['Trending TV Shows',trendingShows],
@@ -598,7 +600,7 @@ function home() {
     ['Upcoming Episodes',upcomingShows(),{upcoming:true}]
   ];
   return hero()+continueWatching()+
-    '<div class="home-movie-rows">'+movieRows.map(args=>shelf(...args)).join('')+'</div>'+
+    '<div class="home-movie-rows">'+movieRows.map(args=>shelf(...args)).join('')+'</div>'+freeMovieSection()+
     shelf('Coming Soon',upcomingMovies(),'/movies?upcoming=1',{upcoming:true,id:'coming-soon'})+
     homeFeatures()+
     '<div class="home-series-rows">'+seriesRows.map(([label,items,options])=>shelf(label,items,'/tv-shows',options)).join('')+'</div>'+
@@ -621,6 +623,48 @@ function homeEvents(){
     (live.length?'<div class="event-grid">'+live.slice(0,4).map(event=>'<article class="event-card"><h3>'+escape(event.title)+'</h3><button class="button" data-action="'+(event.playable?'stream-event':'event')+'" data-value="'+event.id+'">'+(event.playable?'Watch live':'Event details')+'</button></article>').join('')+'</div>':'<div class="events-empty"><strong>No public live events available</strong><p>Browse the schedule for upcoming events.</p></div>')+
     '<div class="event-shortcuts">'+['Football','Basketball','Baseball','Soccer','Tennis','Golf','Hockey','Boxing'].map(category=>'<a href="/sports?category='+category+'" data-nav><span aria-hidden="true"></span>'+category+'</a>').join('')+'</div></div></section>';
 }
+const freeMoviesByRegion=new Map();
+function freeMovieSection(full=false){
+  const label=full?'h1':'h2';
+  const market=new Intl.DisplayNames(state.language,{type:'region'}).of(state.country)||state.country;
+  return '<section class="section free-movies'+(full?'':' home-shelf')+'"><div class="section-head"><div><'+label+'>Watch Free</'+label+'><p>'+escape(market)+'</p></div>'+
+    (full?'<button type="button" class="button outline" data-action="settings">Change viewing region</button>':
+      '<a data-nav href="/watch?free=1">View all '+icon('arrow')+'</a>')+'</div>'+
+    '<div data-free-movies="'+(full?'grid':'shelf')+'"><p role="status">Checking free viewing options…</p></div></section>';
+}
+function freeMovieCard(item){
+  const known=item.id&&titleById(item.id);
+  const art=known?poster(known):item.poster||artwork('catalog-placeholder');
+  const action=item.kind==='in-app'?
+    '<button type="button" class="button" data-action="stream-title" data-value="'+escape(item.id)+'">Watch here</button>':
+    '<a class="button outline" href="'+escape(item.url)+'" target="_blank" rel="noopener">Watch on '+escape(item.provider)+'</a>';
+  return '<article class="free-movie-card"><img src="'+escape(art)+'" alt="" loading="lazy" referrerpolicy="no-referrer">'+
+    '<div><h3>'+escape(item.title)+'</h3><p>'+item.year+' · '+(item.method==='With ads'?'Free with ads':'Free')+'</p>'+action+'</div></article>';
+}
+function loadFreeMovies(){
+  const section=main.querySelector('[data-free-movies]');
+  if(!section)return;
+  const country=state.country;
+  if(!freeMoviesByRegion.has(country)){
+    const request=getJson('/api/watch-free?'+new URLSearchParams({country})).catch(error=>{
+      freeMoviesByRegion.delete(country);
+      throw error;
+    });
+    freeMoviesByRegion.set(country,request);
+  }
+  void freeMoviesByRegion.get(country).then(data=>{
+    if(!section.isConnected)return;
+    const items=data.movies;
+    if(section.dataset.freeMovies==='shelf'&&items.length>1){
+      section.previousElementSibling.insertAdjacentHTML('beforeend',railButtons());
+    }
+    section.innerHTML=items.length?'<div class="poster-grid free-movie-grid">'+items.map(freeMovieCard).join('')+'</div>'+
+      '<small>Regional availability via <a href="https://www.watchmode.com/" target="_blank" rel="noopener">Watchmode</a>.</small>':
+      '<p class="empty">No free viewing options are listed for this region.</p>';
+  }).catch(()=>{
+    if(section.isConnected)section.innerHTML='<p class="empty">Free viewing options are temporarily unavailable.</p>';
+  });
+}
 function watch(kind='all') {
   const items=kind==='tv'?shows:kind==='movie'?movies:titles;
   const filters=['All',...[...new Set(items.flatMap(title=>title.genres||[title.genre]))].sort(),...(kind==='tv'?[]:['Playable sample'])];
@@ -632,6 +676,7 @@ function watch(kind='all') {
   const genre=params.get('genre');
   const production=params.get('country')||'';
   const free=params.get('free')==='1';
+  if(free&&kind==='all')return freeMovieSection(true);
   const upcomingOnly=params.get('upcoming')==='1';
   const countryNames=new Intl.DisplayNames(state.language,{type:'region'});
   const countryOptions=[...new Set(items.flatMap(title=>title.productionCountries||[]))]
@@ -957,7 +1002,7 @@ for (const path of Object.keys(info)) views[path]=()=>information(path);
 function render() {
   const path=route();
   if(!state.user && ['/watchlist','/profile'].includes(path))history.replaceState(null,'','/signin?redirect='+encodeURIComponent(path));
-  endPreview({resumeHero:false}); renderChrome(); main.innerHTML = views[route()](); connectHeroPlayer(); syncHeroOverlays(); scheduleHero(); }
+  endPreview({resumeHero:false}); renderChrome(); main.innerHTML = views[route()](); connectHeroPlayer(); syncHeroOverlays(); scheduleHero(); loadFreeMovies(); }
 function navigate(path) { if(route()!==path.split('?')[0])dismissedHeroOverlays.clear(); document.querySelector('#header').classList.remove('header-hidden'); if (location.pathname+location.search!==path) history.pushState(null,'',path); render(); if(route()==='/profile'&&state.user)showProfile(); window.scrollTo(0,0); }
 function show(content,layout='') {
   endPreview({resumeHero:false});
