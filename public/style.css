@@ -699,3 +699,5 @@ body:has(#dialog[open]){overflow:hidden}
 .free-movies:not(.home-shelf) .poster-grid{grid-template-columns:repeat(auto-fill,minmax(min(145px,100%),1fr))}
 
 .subtitle-picker{display:flex;align-items:center;gap:9px;width:fit-content;margin:8px 0}
+
+.more-free-movies:not(:empty){margin-top:14px}

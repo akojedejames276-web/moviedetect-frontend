@@ -641,29 +641,47 @@ function freeMovieCard(item){
   return '<article class="free-movie-card"><img src="'+escape(art)+'" alt="" loading="lazy" referrerpolicy="no-referrer">'+
     '<div><h3>'+escape(item.title)+'</h3><p>'+item.year+' · '+(item.method==='With ads'?'Free with ads':'Free')+'</p>'+action+'</div></article>';
 }
+function freeMoviesPage(country,page=1){
+  const key=country+':'+page;
+  if(!freeMoviesByRegion.has(key)){
+    const request=getJson('/api/watch-free?'+new URLSearchParams({country,page})).catch(error=>{
+      freeMoviesByRegion.delete(key);
+      throw error;
+    });
+    freeMoviesByRegion.set(key,request);
+  }
+  return freeMoviesByRegion.get(key);
+}
+function nextFreeMovies(page){
+  return page?'<button type="button" class="button outline" data-action="more-free-movies" data-value="'+page+'">Load more movies</button>':'';
+}
 function loadFreeMovies(){
   const section=main.querySelector('[data-free-movies]');
   if(!section)return;
-  const country=state.country;
-  if(!freeMoviesByRegion.has(country)){
-    const request=getJson('/api/watch-free?'+new URLSearchParams({country})).catch(error=>{
-      freeMoviesByRegion.delete(country);
-      throw error;
-    });
-    freeMoviesByRegion.set(country,request);
-  }
-  void freeMoviesByRegion.get(country).then(data=>{
+  void freeMoviesPage(state.country).then(data=>{
     if(!section.isConnected)return;
     const items=data.movies;
-    if(section.dataset.freeMovies==='shelf'&&items.length>1){
-      section.previousElementSibling.insertAdjacentHTML('beforeend',railButtons());
-    }
-    section.innerHTML=items.length?'<div class="poster-grid free-movie-grid">'+items.map(freeMovieCard).join('')+'</div>'+
+    const shelf=section.dataset.freeMovies==='shelf';
+    if(shelf&&items.length>1)section.previousElementSibling.insertAdjacentHTML('beforeend',railButtons());
+    section.innerHTML=(items.length||data.nextPage&&!shelf?'<div class="poster-grid free-movie-grid">'+items.map(freeMovieCard).join('')+'</div>'+
       '<small>Regional availability via <a href="https://www.watchmode.com/" target="_blank" rel="noopener">Watchmode</a>.</small>':
-      '<p class="empty">No free viewing options are listed for this region.</p>';
+      '<p class="empty">No free viewing options are listed for this region.</p>')+
+      (shelf?'':'<div class="more-free-movies">'+nextFreeMovies(data.nextPage)+'</div>');
   }).catch(()=>{
     if(section.isConnected)section.innerHTML='<p class="empty">Free viewing options are temporarily unavailable.</p>';
   });
+}
+async function loadMoreFreeMovies(page,button){
+  button.disabled=true;
+  const section=button.closest('[data-free-movies]');
+  try{
+    const data=await freeMoviesPage(state.country,page);
+    if(!section.isConnected)return;
+    section.querySelector('.free-movie-grid').insertAdjacentHTML('beforeend',data.movies.map(freeMovieCard).join(''));
+    button.parentElement.innerHTML=nextFreeMovies(data.nextPage);
+    announce(data.movies.length?data.movies.length+' more free movies loaded.':'No verified free links on this page.');
+  }catch(error){announce(error.message,true);}
+  finally{button.disabled=false;}
 }
 function watch(kind='all') {
   const items=kind==='tv'?shows:kind==='movie'?movies:titles;
@@ -1493,6 +1511,7 @@ const actions = {
     } catch(error){announce(error.message,true);}
     finally{button.disabled=false;}
   },
+  'more-free-movies':(page,button)=>loadMoreFreeMovies(Number(page),button),
   'rail-prev':(_,button)=>moveRail(button,-1), 'rail-next':(_,button)=>moveRail(button,1),
   filter:value=>{ state.filter=value; const url=new URL(location.href); if(url.searchParams.has('genre')) {url.searchParams.delete('genre');history.replaceState(null,'',url);} render(); }, category:value=>{ state.category=value; const url=new URL(location.href);url.searchParams.delete('category');history.replaceState(null,'',url);render(); }, status:value=>{ state.eventStatus=value; render(); },
   save:saveTitle,'result-save':saveTitle,
