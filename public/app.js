@@ -229,7 +229,7 @@ async function saveEventReminder(id,button){
   }catch(error){announce(error.message,true);}
   finally{button.disabled=false;}
 }
-async function searchClue(clue,previous=''){
+async function searchClue(clue,previous='',assistantForm=null){
   const combined=previous?(previous.slice(0,Math.max(0,999-clue.length))+' '+clue).trim():clue;
   let result;
   try{
@@ -241,7 +241,15 @@ async function searchClue(clue,previous=''){
     if(!(error instanceof TypeError))throw error;
     result={results:matchCatalog(combined,titles),engine:'offline-catalog'};
   }
-  applyTextResult(combined,result);
+  if(assistantForm){
+    if(!dialog.open||!assistantForm.isConnected)return;
+    const count=result.results.length;
+    assistantMessages.push({clue,reply:(count?'Found '+count+' '+(count===1?'match.':'matches.'):'No catalog matches yet.')+
+      (result.followUp?' '+result.followUp:'')});
+  }else{
+    assistantMessages=[];
+  }
+  applyTextResult(combined,result,Boolean(assistantForm));
 }
 async function refreshLiveEvents(){
   if(!['/','/live','/sports','/library','/watchlist'].includes(route())||state.offline)return;
@@ -456,6 +464,7 @@ function togglePreviewAudio(card) {
   playerCommand(inlinePreview.player,inlinePreview.muted?'mute':'unMute');
   updatePreview();
 }
+let assistantMessages=[];
 let resultReturn=null;
 let detailReturn=null;
 const savedTitle=id=>(state.user?.saved||state.saved).includes(id);
@@ -470,7 +479,7 @@ function titleMeta(title){
     (title.rating?'<span><b aria-hidden="true">★</b> '+title.rating+'</span>':'')+'</div>';
 }
 function genreTags(title){return '<div class="detail-tags">'+(title.genres||[title.genre]).map(genre=>'<span>'+escape(genre)+'</span>').join('')+'</div>';}
-function showResults({scroll=0,focusAction='',focusId=''}={}){
+function showResults({scroll=0,focusAction='',focusId='',withAssistant=false}={}){
   const [best,...alternatives]=state.matches||[];
   const count=state.matches?.length||0;
   const summary='Found '+count+' '+(count===1?'match':'matches')+(state.clue?' for “'+escape(state.clue)+'”':'');
@@ -487,16 +496,21 @@ function showResults({scroll=0,focusAction='',focusId=''}={}){
     watchlistButton(best.id,'result-save')+
     '<button type="button" class="button outline" data-action="result-info" data-value="'+best.id+'">More Info</button></div></div></article></section>':
     '<p class="empty" role="status">No match in the catalog. Try a more distinctive clue.</p>';
-  show('<section id="results" class="result-screen" tabindex="-1"><header><h2>Search Results</h2><p>'+summary+'</p></header>'+
+  const results='<section id="results" class="result-screen" tabindex="-1"><header><h2>Search Results</h2><p>'+summary+'</p></header>'+
     '<section class="search-refine"><strong>'+engine+'</strong><p>'+escape(follow)+'</p><button type="button" class="button" data-action="result-refine">Continue with AI</button></section>'+
-    bestCard+resultCards+'</section>','results');
+    bestCard+resultCards+'</section>';
+  show(withAssistant?'<div class="assistant-results">'+assistantPanel()+results+'</div>':results,'results');
+  if(withAssistant){
+    focusAssistant();
+    if(!focusAction)return;
+  }
   const target=focusAction&&modal.querySelector('[data-action="'+CSS.escape(focusAction)+'"]'+(focusId?'[data-value="'+CSS.escape(focusId)+'"]':''));
   (target||modal.querySelector('#results')).focus({preventScroll:true});
   dialog.scrollTop=scroll;
 }
 function openResultView(id,button){
-  resultReturn={scroll:dialog.scrollTop,focusAction:button.dataset.action,focusId:id||''};
-  if(id)detail(id,{fromResults:true});else assistant();
+  resultReturn={scroll:dialog.scrollTop,focusAction:button.dataset.action,focusId:id,withAssistant:Boolean(modal.querySelector('.assistant-results'))};
+  detail(id,{fromResults:true});
 }
 function watchlistButton(id,action='save'){
   const saved=savedTitle(id);
@@ -950,8 +964,24 @@ async function payMembership(payload,button) {
   finally{if(button)button.disabled=false;}
 }
 function toggle(collection,id) { return collection.includes(id)?collection.filter(item=>item!==id):[...collection,id]; }
-function assistant() {
- show('<h2>AI Search Assistant</h2><p>'+(capabilities.ai?'Describe what you remember. MovieDetect will look for candidates in the catalog.':'This search matches clues against the catalog.')+'</p><form id="assistant-form"><label>Add a clue<input name="clue" maxlength="700" required placeholder="Example: rainy street, red coat, ’90s thriller"></label><p role="status" class="form-status"></p><button type="submit" class="button">Find matches</button></form>');
+function assistantPanel(){
+  const messages=assistantMessages.map(({clue,reply})=>'<p class="assistant-clue"><strong>You</strong> '+escape(clue)+'</p>'+
+    '<p><strong>Assistant</strong> '+escape(reply)+'</p>').join('');
+  return '<section class="assistant-panel" aria-label="AI Search Assistant"><h2>AI Search Assistant</h2><p>'+
+    (capabilities.ai?'Describe what you remember. MovieDetect searches for matches in the catalog.':
+      'Catalog search is available. AI responses require an OpenAI connection.')+'</p><div class="assistant-messages" role="log" aria-label="Conversation">'+messages+
+    '</div><form id="assistant-form"><label>Add a clue<input name="clue" maxlength="700" required placeholder="A scene, actor, or line you remember"></label>'+
+    '<p role="status" class="form-status"></p><button type="submit" class="button">Send</button></form></section>';
+}
+function focusAssistant(){
+  const log=modal.querySelector('.assistant-messages');
+  log.scrollTop=log.scrollHeight;
+  modal.querySelector('#assistant-form input').focus({preventScroll:true});
+}
+function assistant(){
+  assistantMessages=[];
+  show(assistantPanel(),'assistant');
+  focusAssistant();
 }
 function trailer(id) {
  const title=titleById(id);
@@ -983,7 +1013,7 @@ async function saveTitle(id,button) {
  }catch(error){announce(error.message,true);}
  finally{button.disabled=false;}
 }
-function applyTextResult(clue,data){
+function applyTextResult(clue,data,withAssistant=false){
   state.clue=clue;
   state.matches=data.results;
   state.followUp=data.followUp||'';
@@ -992,7 +1022,7 @@ function applyTextResult(clue,data){
   resultReturn=null;detailReturn=null;
   const field=document.querySelector('#clue');
   if(field && clue)field.value=clue;
-  showResults();
+  showResults({withAssistant});
 }
 function useMode(value){
   const name=modes[Number(value)];
@@ -1066,7 +1096,7 @@ const actions = {
   filter:value=>{ state.filter=value; const url=new URL(location.href); if(url.searchParams.has('genre')) {url.searchParams.delete('genre');history.replaceState(null,'',url);} render(); }, category:value=>{ state.category=value; const url=new URL(location.href);url.searchParams.delete('category');history.replaceState(null,'',url);render(); }, status:value=>{ state.eventStatus=value; render(); },
   save:saveTitle,'result-save':saveTitle,
   'result-title':openResultView,'result-info':openResultView,
-  'result-refine':(_,button)=>openResultView('',button),
+  'result-refine':()=>showResults({withAssistant:true}),
   'inline-trailer':playInlineTrailer,'title-feedback':feedback,
   'detail-stream':(id,button)=>detailPlayback(id,'stream',button),
   'detail-sample':(id,button)=>detailPlayback(id,'sample',button),
@@ -1249,8 +1279,10 @@ document.addEventListener('submit',async event=>{
      state.user=null;state.memberships=[];resetViewer();history.replaceState(null,'','/signin');navigate('/signin');
      announce('Password reset. Sign in with your new password.');
     } else {
-     if(!payload.clue.trim()) throw new Error('Enter a clue to get started.');
-     await searchClue(payload.clue,state.clue);
+     const clue=payload.clue.trim();
+     if(!clue)throw new Error('Enter a clue to get started.');
+     status.textContent='Searching…';
+     await searchClue(clue,dialog.dataset.panel==='results'?state.clue:'',form);
     }
    } catch(error){status.textContent=error.message;} finally{button.disabled=false;}
    return;

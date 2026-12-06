@@ -555,3 +555,22 @@ body:has(#dialog[open]){overflow:hidden}
   .alternate-match strong{font-size:13px}
   .title-screen .detail-backdrop{min-height:245px}
 }
+
+.assistant-results{display:grid;grid-template-columns:minmax(0,1fr) minmax(250px,320px);gap:20px;align-items:start}
+.assistant-results .result-screen{grid-column:1;grid-row:1}
+.assistant-panel{padding:16px;border:1px solid #22483e;border-radius:12px;background:#0a1c20}
+.assistant-results .assistant-panel{grid-column:2;grid-row:1;margin-top:44px}
+.assistant-panel h2{font-size:18px;margin:0 0 8px}
+.assistant-panel p{margin:0 0 8px;color:var(--muted)}
+.assistant-messages{max-height:220px;overflow:auto;overflow-wrap:anywhere}
+.assistant-messages p{padding:8px;border-radius:8px;background:#132a30;color:var(--text)}
+.assistant-messages .assistant-clue{background:#123b39}
+.assistant-messages strong{display:block;font-size:12px;color:var(--teal)}
+.assistant-panel input{display:block;width:100%;margin-top:5px}
+.assistant-panel .form-status:empty{display:none}
+.assistant-panel .button{margin-top:8px}
+@media(max-width:760px){
+ .assistant-results{display:flex;flex-direction:column}
+ .assistant-results .assistant-panel{width:100%;margin-top:36px}
+ .assistant-results .result-screen{width:100%}
+}
