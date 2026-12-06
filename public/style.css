@@ -684,3 +684,7 @@ body:has(#dialog[open]){overflow:hidden}
 .provider-logo-list{display:flex;flex-wrap:wrap;gap:7px;margin:5px 0 8px}
 .provider-logo-list>span{display:inline-flex;align-items:center;gap:5px}
 .provider-logo-list .watch-provider-logo{width:22px;height:22px;border-radius:5px}
+.detail-rails{margin:20px clamp(12px,3vw,28px)}
+.detail-rails .home-shelf{width:100%;margin:24px 0}
+.detail-rails .home-shelf .poster-grid .rail-card{aspect-ratio:5/8}
+.detail-rails .home-shelf .poster-grid{grid-auto-columns:clamp(126px,calc((100% - 64px)/5),204px)}

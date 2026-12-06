@@ -549,7 +549,7 @@ function watchlistButton(id,action='save'){
 }
 function shelf(label,items,path='/movies',options={}) {
   const buttons=items.length>1?'<div class="rail-controls"><button class="icon-button" type="button" data-action="rail-prev" aria-label="Previous titles">'+icon('left')+'</button><button class="icon-button" type="button" data-action="rail-next" aria-label="Next titles">'+icon('right')+'</button></div>':'';
-  return '<section class="section home-shelf"'+(options.id?' id="'+options.id+'"':'')+'><div class="section-head"><h2>'+label+'</h2><div class="shelf-actions"><a href="'+path+'" data-nav>'+t('View all')+' '+icon('arrow')+'</a>'+buttons+'</div></div>'+(items.length?cards(items,{featured:true,upcoming:options.upcoming}):'<p class="empty">No upcoming releases are scheduled for this market.</p>')+'</section>';
+  return '<section class="section home-shelf"'+(options.id?' id="'+options.id+'"':'')+'><div class="section-head"><h2>'+label+'</h2><div class="shelf-actions">'+(path?'<a href="'+path+'" data-nav>'+t('View all')+' '+icon('arrow')+'</a>':'')+buttons+'</div></div>'+(items.length?cards(items,{featured:true,upcoming:options.upcoming}):'<p class="empty">No upcoming releases are scheduled for this market.</p>')+'</section>';
 }
 function moveRail(button,direction) {
   const rail=button.closest('.home-shelf').querySelector('.poster-grid');
@@ -558,6 +558,7 @@ function moveRail(button,direction) {
 }
 const sortedMovies=[...movies].sort((a,b)=>(b.rating||0)-(a.rating||0));
 const newestShows=[...shows].sort((a,b)=>(b.premiere || b.year+'-01-01').localeCompare(a.premiere || a.year+'-01-01'));
+const trendingMovies=['blade','dune','matrix','maverick','avatar','oppenheimer','barbie','everything','interstellar','dune-two'].map(titleById).filter(Boolean);
 const trendingShows=['alien-earth','knight-seven','severance','pitt','fallout','lastofus','wednesday','dragon'].map(titleById).filter(Boolean);
 const recommendedShows=['andor','shogun','arcane','dark','bear','penguin','silo','paradise'].map(titleById).filter(Boolean);
 const releaseDate=title=>title.releaseDates?.[state.country]||title.nextEpisode||'';
@@ -575,7 +576,7 @@ function upcomingShows() {
   return shows.filter(title=>title.nextEpisode && title.nextEpisode>=today).sort((a,b)=>a.nextEpisode.localeCompare(b.nextEpisode));
 }
 function home() {
-  const trending=['blade','dune','matrix','maverick','avatar','oppenheimer','barbie','everything','interstellar','dune-two'].map(titleById).filter(Boolean);
+  const trending=trendingMovies;
   const byGenre=(...genres)=>movies.filter(title=>genres.includes(title.genre)&&!title.sample);
   const movieRows=[
     [state.language==='en'?'Trending Now':t('Trending now'),trending],
@@ -1010,6 +1011,18 @@ function feedback(id){
     '<form id="title-feedback-form" data-title="'+id+'"><label>What should we improve?<select name="category" required><option value="match">Match accuracy</option><option value="watch">Viewing information</option><option value="other">Other</option></select></label>'+
     '<label>Details<textarea name="message" rows="4" required maxlength="500"></textarea></label><p class="form-status" role="status"></p><button type="submit" class="button">Send feedback</button></form>','feedback');
 }
+function recommendationsRail(items,isAI=false){
+  return items.length?shelf(isAI?'AI-generated recommendations':'Catalog recommendations',items,null):'';
+}
+function loadTitleRecommendations(id){
+  const panel=modal.querySelector('[data-title-recommendations]');
+  if(!panel||!capabilities.ai)return;
+  void getJson('/api/title-recommendations?'+new URLSearchParams({id,language:state.language})).then(result=>{
+    if(!panel.isConnected||result.engine!=='ai-catalog')return;
+    const items=result.ids.map(titleById).filter(Boolean);
+    if(items.length)panel.innerHTML=recommendationsRail(items,true);
+  }).catch(()=>{});
+}
 function detail(id,{fromResults=false,scroll=0,focus=''}={}) {
   const title=titleById(id);
   if(!title)return;
@@ -1027,6 +1040,10 @@ function detail(id,{fromResults=false,scroll=0,focus=''}={}) {
   const rating=title.rating?'<div class="catalog-rating"><span>Catalog rating</span><strong><b aria-hidden="true">★</b> '+title.rating+'/10</strong></div>':'<p>No catalog rating available.</p>';
   const similar=titles.filter(item=>item.id!==id&&item.type===title.type&&(item.genres||[item.genre]).some(genre=>(title.genres||[title.genre]).includes(genre)))
     .sort((a,b)=>(b.rating||0)-(a.rating||0)).slice(0,5);
+  const trending=(title.type==='tv'?trendingShows:trendingMovies).filter(item=>item.id!==id);
+  const seen=new Set([id,...similar.map(item=>item.id)]);
+  const picks=titles.filter(item=>!seen.has(item.id)&&(item.type||'movie')===(title.type||'movie')&&!item.sample)
+    .sort((a,b)=>(b.rating||0)-(a.rating||0)).slice(0,8);
   show('<article class="title-screen" data-title="'+id+'"><div class="detail-backdrop" style="--detail-art:url('+artwork(title.backdrop||title.poster||id)+')">'+
     '<div class="detail-media">'+bannerTrailer+'</div><div class="detail-heading"><div><h2>'+escape(title.title)+'</h2>'+titleMeta(title)+'</div>'+
     (matched?confidenceBadge(matched):'')+'</div></div><div class="detail-columns"><div>'+genreTags(title)+
@@ -1039,7 +1056,9 @@ function detail(id,{fromResults=false,scroll=0,focus=''}={}) {
     (archive?'<a class="watch-provider" href="'+escape(archive.url)+'" target="_blank" rel="noopener"><span>'+escape(archive.name)+'<small>Free · US listing</small></span>'+icon('arrow')+'</a>':'')+
     (official?'<a class="watch-provider" href="'+escape(official.url)+'" target="_blank" rel="noopener"><span>'+escape(official.name)+'<small>Official provider · subscription may apply</small></span>'+icon('arrow')+'</a>':'')+
     (title.attribution?'<p>'+escape(title.attribution)+' <a class="inline-link" href="https://peach.blender.org/about/" target="_blank" rel="noopener">License</a></p>':'')+
-    '<div class="regional-providers" data-watch-id="'+id+'"></div></details><section><h3>Ratings &amp; Reviews</h3>'+rating+'</section></aside></div>'+(similar.length?'<section class="detail-similar"><h3>Similar titles</h3>'+cards(similar)+'</section>':'')+'</article>','detail');
+    '<div class="regional-providers" data-watch-id="'+id+'"></div></details><section><h3>Ratings &amp; Reviews</h3>'+rating+'</section></aside></div>'+(similar.length?'<section class="detail-similar"><h3>Similar titles</h3>'+cards(similar)+'</section>':'')+
+    '<div class="detail-rails"><div data-title-recommendations>'+recommendationsRail(picks)+'</div>'+shelf('Trending Now',trending,null)+'</div></article>','detail');
+  loadTitleRecommendations(id);
   if(focus)modal.querySelector('[data-action="'+CSS.escape(focus)+'"]')?.focus({preventScroll:true});
   dialog.scrollTop=scroll;
   if(capabilities.watchProviders){
