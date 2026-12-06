@@ -15,9 +15,9 @@ const [{titles,prices,plans,premiumPrices={},playable=[]}, capabilities, liveFee
   getJson('/api/app/capabilities').catch(()=>({})),
   getJson('/api/events/live').catch(()=>({results:[]}))
 ]);
-const routeNames = ['Home','Movies','TV Shows','Genres','Watchlist','Live'];
-const routes = ['/','/movies','/tv-shows','/genres','/watchlist','/sports'];
-const pagePaths = [...routes,'/detect','/watch','/live','/library','/plans','/pricing','/signin','/signup','/profile','/forgot-password','/reset-password','/recover','/status','/contact',...Object.keys(info)];
+const routeNames = ['Home','Movies','TV Shows','Watchlist','Live'];
+const routes = ['/','/movies','/tv-shows','/watchlist','/sports'];
+const pagePaths = [...routes,'/genres','/detect','/watch','/live','/library','/plans','/pricing','/signin','/signup','/profile','/forgot-password','/reset-password','/recover','/status','/contact',...Object.keys(info)];
 const footerGroups = {
   Product:[['Home','/'],['Movies','/movies'],['TV Shows','/tv-shows'],['Genres','/genres'],['Pricing','/pricing']],
   Features:[['Movie Search','/movies'],['TV Search','/tv-shows'],['Watchlist','/watchlist'],['Help & FAQ','/help'],['Pricing','/pricing']],
@@ -266,17 +266,29 @@ function renderChrome() {
   updateConnection();
   document.querySelector('#header').innerHTML = '<div class="header-inner">'+brand()+
     '<nav aria-label="Main navigation">'+routes.map((path,i)=>'<a href="'+path+'" data-nav '+(route()===path?'aria-current="page"':'')+'>'+t(routeNames[i])+'</a>').join('')+'</nav>'+
-    '<div class="header-actions">'+(appInstalled()?'':'<button type="button" class="icon-button header-install" data-action="install" title="Install MovieDetect" aria-label="Install MovieDetect">'+icon('download')+'</button>')+'<button type="button" class="icon-button" data-action="settings" aria-label="'+t('Language and currency')+'">'+icon('globe')+'</button><a href="/plans" data-nav class="button outline button-small">'+t('Plans')+'</a>'+(state.user?'<a href="/profile" data-nav class="button button-small">Profile</a>':'<a href="/signin" data-nav class="sign-link">Sign In</a><a href="/signup" data-nav class="button button-small">Get Started</a>')+'<button type="button" class="icon-button mobile-menu" data-action="mobile-menu" aria-label="Open navigation">'+icon('menu')+'</button></div></div>';
-  document.querySelector('#footer').innerHTML = '<section class="footer-help"><h2>Need Help?</h2><p>Use support and pricing when you need account help, subscription changes, or provider setup guidance.</p><div><a href="/contact" data-nav class="button button-small">Contact Support</a><a href="/pricing" data-nav class="button outline button-small">View Plans</a></div></section>'+
-    '<div class="footer-inner footer-links">'+Object.entries(footerGroups).map(([group,links])=>'<section><h2>'+group+'</h2>'+links.map(([label,path])=>'<a href="'+path+'" data-nav>'+label+'</a>').join('')+'</section>').join('')+'</div>'+
+    '<div class="header-actions">'+(appInstalled()?'':'<button type="button" class="icon-button header-install" data-action="install" title="Install MovieDetect" aria-label="Install MovieDetect">'+icon('download')+'</button>')+'<button type="button" class="icon-button" data-action="settings" aria-label="'+t('Language and currency')+'">'+icon('globe')+'</button><button type="button" class="button outline button-small" data-action="plans" aria-haspopup="dialog">'+t('Plans')+'</button>'+(state.user?'<a href="/profile" data-nav class="button button-small">Profile</a>':'<a href="/signin" data-nav class="sign-link">Sign In</a><a href="/signup" data-nav class="button button-small">Get Started</a>')+'<button type="button" class="icon-button mobile-menu" data-action="mobile-menu" aria-label="Open navigation">'+icon('menu')+'</button></div></div>';
+  document.querySelector('#footer').innerHTML = '<section class="footer-help"><h2>Need Help?</h2><p>Use support and pricing when you need account help, subscription changes, or provider setup guidance.</p><div><a href="/contact" data-nav class="button button-small">Contact Support</a><button type="button" data-action="plans" class="button outline button-small">View Plans</button></div></section>'+
+    '<div class="footer-inner footer-links">'+Object.entries(footerGroups).map(([group,links])=>'<section><h2>'+group+'</h2>'+links.map(([label,path])=>path==='/pricing'?'<button type="button" class="plain footer-plan" data-action="plans">'+label+'</button>':'<a href="'+path+'" data-nav>'+label+'</a>').join('')+'</section>').join('')+'</div>'+
     '<div class="footer-inner footer-base">'+brand()+'<small>© '+new Date().getFullYear()+' MovieDetect. All rights reserved.</small><button class="plain" type="button" data-action="settings">'+icon('globe')+' '+t('Language and currency')+'</button>'+
     installButton()+'</div><button type="button" class="button ask-ai" data-action="assistant">✦ Ask AI</button>';
+}
+const dismissedHeroOverlays=new Set();
+function heroDismiss(overlay,label){
+  return '<button type="button" class="icon-button hero-dismiss" data-action="hero-dismiss" data-value="'+overlay+'" aria-label="'+label+'">'+icon('close')+'</button>';
+}
+function syncHeroOverlays(){
+  if(!heroPlayback.playing)dismissedHeroOverlays.clear();
+  document.querySelectorAll('[data-hero-overlay]').forEach(overlay=>{
+    overlay.hidden=dismissedHeroOverlays.has(overlay.dataset.heroOverlay);
+    overlay.querySelector('.hero-dismiss').hidden=!heroPlayback.playing;
+  });
+  document.querySelector('#featured')?.classList.toggle('hero-unobstructed',dismissedHeroOverlays.size===2);
 }
 function detectBox(onHome=false) {
   const input = onHome
     ? '<textarea id="clue" name="clue" required maxlength="1000" rows="3" placeholder="'+t('Describe a scene, an actor, or a line you remember…')+'">'+escape(state.clue)+'</textarea>'
     : '<input id="clue" name="clue" required maxlength="1000" value="'+escape(state.clue)+'" placeholder="'+t('Describe a scene, an actor, or a line you remember…')+'">';
-  return '<section class="detect-block'+(onHome?' hero-search':'')+'">'+(onHome?'':'<div class="spark" aria-hidden="true">✦</div>')+
+  return '<section class="detect-block'+(onHome?' hero-search':'')+'"'+(onHome?' data-hero-overlay="search"':'')+'>'+(onHome?heroDismiss('search','Hide movie search'):'<div class="spark" aria-hidden="true">✦</div>')+
     '<h1>'+(onHome?(translations[state.language]?.['Discover Movies with AI'] || 'Discover Movies with AI'):t('What do you remember?'))+'</h1>'+
     '<p>'+(onHome?'Describe the movie, ask, upload a frame, or identify an unforgettable scene.':'Find a movie from a scene, a quote, or whatever stuck with you.')+'</p><form id="detect-form" class="search-box">'+
     '<div class="modes" aria-label="Detection modes">'+modes.map((mode,i)=>'<button type="button" class="mode '+(i?'mode-pending':'selected')+'" data-action="mode" data-value="'+i+'" aria-pressed="'+(!i)+'">'+icon(marks[i])+t(mode)+'</button>').join('')+'</div>'+
@@ -302,9 +314,9 @@ function heroVisual() {
 }
 function heroTitle() {
   const title=featuredTitle();
-  return '<button type="button" class="hero-title-card" data-action="title" data-value="'+title.id+'"><span class="eyebrow">Now discovering</span>'+
+  return '<div class="hero-title-overlay" data-hero-overlay="title">'+heroDismiss('title','Hide featured movie details')+'<button type="button" class="hero-title-card" data-action="title" data-value="'+title.id+'"><span class="eyebrow">Now discovering</span>'+
     '<strong>'+title.title+'</strong><span class="hero-description">'+title.description+'</span><span class="metadata">'+title.year+
-    ' <span>·</span> '+title.genre+(title.rating?' <span>·</span> '+title.rating+'/10':'')+'</span></button>';
+    ' <span>·</span> '+title.genre+(title.rating?' <span>·</span> '+title.rating+'/10':'')+'</span></button></div>';
 }
 function heroControls() {
   const playing=heroPlayback.playing;
@@ -318,10 +330,11 @@ function hero() {
   return '<section id="featured" class="home-hero">'+heroVisual()+'<div class="hero-shade"></div>'+
     detectBox(true)+'<div class="hero-overlays">'+heroTitle()+heroControls()+'</div></section>';
 }
-function refreshHero(parts=['.hero-visual','.hero-title-card','.hero-controls']) {
-  const renderPart={'.hero-visual':heroVisual,'.hero-title-card':heroTitle,'.hero-controls':heroControls};
+function refreshHero(parts=['.hero-visual','.hero-title-overlay','.hero-controls']) {
+  const renderPart={'.hero-visual':heroVisual,'.hero-title-overlay':heroTitle,'.hero-controls':heroControls};
   for(const part of parts) document.querySelector('#featured '+part)?.replaceWith(document.createRange().createContextualFragment(renderPart[part]()));
   if(parts.includes('.hero-visual')) connectHeroPlayer();
+  syncHeroOverlays();
 }
 function connectHeroPlayer() {
   const player=document.querySelector('#hero-player');
@@ -340,7 +353,12 @@ window.addEventListener('message',event=>{
     heroCommand(heroPlayback.playing && !inlinePreview?'playVideo':'pauseVideo');
   }
   const playerState=data?.event==='onStateChange'?data.info:data?.info?.playerState;
-  if(playerState===1) player.classList.add('is-playing');
+  if(playerState===1)player.classList.add('is-playing');
+  if(playerState===2 && heroPlayback.playing && !dialog.open && !inlinePreview && !document.hidden){
+    heroPlayback.playing=false;
+    refreshHero(['.hero-controls']);
+    scheduleHero();
+  }
   if(data?.event==='onError') player.classList.remove('is-playing');
 });
 function scheduleHero() {
@@ -348,7 +366,7 @@ function scheduleHero() {
   if(route()!=='/' || !heroPlayback.playing || heroPlayback.expanded || inlinePreview || dialog.open || document.hidden) return;
   heroPlayback.timer=setTimeout(()=>{
     state.hero=(state.hero+1)%features.length;
-    refreshHero(['.hero-visual','.hero-title-card']);
+    refreshHero(['.hero-visual','.hero-title-overlay']);
     scheduleHero();
   },11000);
 }
@@ -644,7 +662,7 @@ function library() {
     (savedEvents.length?'<ul class="saved-events">'+savedEvents.map(event=>'<li><button class="plain" data-action="event" data-value="'+event.id+'">'+escape(event.title)+' · '+eventDate(event)+'</button></li>').join('')+'</ul>':
       '<p class="empty">Upcoming events you save appear here.</p>')+'</section>';
 }
-function pricing() {
+function pricing(inPopup=false) {
   const descriptions = ['Browse the catalog, run text search, and open trailers or free samples.','Access eligible on-demand movies and series.','Access eligible live events and replays.','Combine Movies and Live in one membership.'];
   const inclusions=[
     ['Movie and TV discovery','Text search and trailers','Free sample playback'],
@@ -652,9 +670,11 @@ function pricing() {
     ['Live events and replays','Upfront or installment checkout','Membership and watchlist'],
     ['Everything in Movies and Live','Upfront or installment checkout','Membership and watchlist']
   ];
-  return '<section class="reference-band pricing-band"><div class="page-heading reference-intro"><h1>Choose Your Plan</h1><p>Pick the level that matches how you want to search and watch.</p><button class="button outline button-small" data-action="settings">'+icon('globe')+' '+state.currency+'</button></div>'+
+  const heading=inPopup?'h2':'h1';
+  return '<section class="reference-band pricing-band"><div class="page-heading reference-intro"><'+heading+'>Choose Your Plan</'+heading+'><p>Pick the level that matches how you want to search and watch.</p><button class="button outline button-small" data-action="settings">'+icon('globe')+' '+state.currency+'</button></div>'+
     '<div class="section plan-grid reference-pricing">'+plans.map((plan,i)=>'<article class="plan-card '+(i===3?'highlight':'')+'"><h2>'+plan+'</h2><div class="plan-price"><strong>'+money(prices[state.currency][i])+'</strong> <small>'+(i?'per month':'forever')+'</small></div><p>'+descriptions[i]+'</p><div class="plan-benefits"><h3>Included</h3><ul>'+inclusions[i].map(item=>'<li>'+icon('check')+item+'</li>').join('')+'</ul></div>'+
     (i?'<button class="button" data-action="checkout" data-value="'+i+'">Choose '+plan+'</button>':'<a class="button outline" href="/watch" data-nav>Start Free</a>')+'</article>').join('')+'</div></section>'+
+    (inPopup?'<div class="plan-term-options"><button type="button" class="button outline" data-action="premium-monthly">Premium Monthly</button><button type="button" class="button outline" data-action="premium-yearly">Premium Yearly</button></div>':'')+
     '<section class="section pricing-questions"><article><h2>Can I change my plan?</h2><p>View your membership and upcoming payments in Profile.</p></article><article><h2>How do installments work?</h2><p>Choose three installments at checkout and pay each one when it is due.</p></article><article><h2>Which payment methods are supported?</h2><p>'+(capabilities.hostedPayments?(capabilities.sandbox?'Stripe test checkout is available.':'Available payment methods appear at checkout.'):'Test memberships collect no payment.')+'</p></article></section>';
 }
 function referencePricing(){
@@ -684,7 +704,7 @@ function referencePricing(){
     '<article><h2>Can I cancel anytime?</h2><p>Monthly and yearly passes end at the close of their term. They don’t renew automatically.</p></article>'+
     '<article><h2>Which payment methods are supported?</h2><p>'+(capabilities.hostedPayments?'Available payment methods appear in Stripe Checkout.':'The preview accepts test memberships and collects no payment.')+'</p></article>'+
     '<article><h2>Can I pay in installments?</h2><p>Premium Yearly and the three-month plans support three scheduled payments.</p></article>'+
-    '<div class="comparison-links"><a href="/plans" data-nav class="inline-link">Compare Movies, Live, and All Access</a><button class="plain" type="button" data-action="settings">'+icon('globe')+' '+state.currency+'</button></div></section></section>';
+    '<div class="comparison-links"><button class="plain inline-link" type="button" data-action="plans">Compare Movies, Live, and All Access</button><button class="plain" type="button" data-action="settings">'+icon('globe')+' '+state.currency+'</button></div></section></section>';
 }
 function authPage(signup=false) {
  const heading=signup?'Create account':'Sign in';
@@ -739,12 +759,12 @@ function systemStatus() {
  return '<section class="page-heading"><h1>System Status</h1><p>Current capabilities of the MovieDetect preview.</p><div class="page-actions"><a class="button" href="/api/health">Health Check</a><a class="button outline" href="/contact" data-nav>Contact Support</a></div></section>'+
  '<section class="section event-grid">'+components.map(([name,description])=>'<article class="event-card"><h2>'+name+'</h2><p>'+description+'</p></article>').join('')+'</section>';
 }
-const views = {'/':home,'/detect':()=>detectBox(),'/watch':()=>watch(),'/movies':()=>watch('movie'),'/tv-shows':()=>watch('tv'),'/genres':genres,'/live':live,'/sports':live,'/library':library,'/watchlist':library,'/plans':pricing,'/pricing':referencePricing,'/profile':profile,'/signin':()=>authPage(),'/signup':()=>authPage(true),'/contact':contact,'/forgot-password':recovery,'/reset-password':recovery,'/recover':recovery,'/status':systemStatus};
+const views = {'/':home,'/detect':()=>detectBox(),'/watch':()=>watch(),'/movies':()=>watch('movie'),'/tv-shows':()=>watch('tv'),'/genres':genres,'/live':live,'/sports':live,'/library':library,'/watchlist':library,'/plans':()=>pricing(),'/pricing':referencePricing,'/profile':profile,'/signin':()=>authPage(),'/signup':()=>authPage(true),'/contact':contact,'/forgot-password':recovery,'/reset-password':recovery,'/recover':recovery,'/status':systemStatus};
 for (const path of Object.keys(info)) views[path]=()=>information(path);
 function render() {
   const path=route();
   if(!state.user && ['/watchlist','/profile'].includes(path))history.replaceState(null,'','/signin?redirect='+encodeURIComponent(path));
-  endPreview({resumeHero:false}); renderChrome(); main.innerHTML = views[route()](); connectHeroPlayer(); scheduleHero(); }
+  endPreview({resumeHero:false}); renderChrome(); main.innerHTML = views[route()](); connectHeroPlayer(); syncHeroOverlays(); scheduleHero(); }
 function navigate(path) { document.querySelector('#header').classList.remove('header-hidden'); if (location.pathname+location.search!==path) history.pushState(null,'',path); render(); window.scrollTo(0,0); }
 function show(content,layout='') {
   endPreview({resumeHero:false});
@@ -773,7 +793,8 @@ function settings() {
   const options = (values,current) => Object.entries(values).map(([value,label])=>'<option value="'+value+'" '+(value===current?'selected':'')+'>'+label+'</option>').join('');
   const display=new Intl.DisplayNames(state.language,{type:'region'});
   const marketOptions=Object.fromEntries(markets.map(code=>[code,display.of(code)||code]).sort((a,b)=>a[1].localeCompare(b[1],state.language)));
-  show('<h2>'+t('Language and currency')+'</h2><form id="settings-form"><label>Interface language<select name="language">'+options(languageOptions,state.language)+'</select></label><label>Viewing market<select name="country">'+options(marketOptions,state.country)+'</select></label><label>Billing currency<select name="currency">'+options(Object.fromEntries(Object.keys(prices).map(key=>[key,key])),state.currency)+'</select></label><button class="button" type="submit">'+t('Done')+'</button></form>');
+  const fromPlans=dialog.dataset.panel==='plans';
+  show('<h2>'+t('Language and currency')+'</h2><form id="settings-form"'+(fromPlans?' data-from-plans':'')+'><label>Interface language<select name="language">'+options(languageOptions,state.language)+'</select></label><label>Viewing market<select name="country">'+options(marketOptions,state.country)+'</select></label><label>Billing currency<select name="currency">'+options(Object.fromEntries(Object.keys(prices).map(key=>[key,key])),state.currency)+'</select></label><button class="button" type="submit">'+t('Done')+'</button></form>');
 }
 function shareTitleUrl(id){
   const url=new URL('/watch',location.origin);
@@ -891,7 +912,7 @@ async function openStream(kind,id) {
     const data=await response.json();
     if(!dialog.open || modal.firstElementChild!==slot)return;
     if(response.status===403){
-      show('<h2>'+escape(title)+'</h2><p>'+escape(data.error)+'</p><a href="/plans" data-nav class="button">Explore plans</a>');
+      show('<h2>'+escape(title)+'</h2><p>'+escape(data.error)+'</p><button type="button" data-action="plans" class="button">Explore plans</button>');
       return;
     }
     if(!response.ok)throw new Error(data.error);
@@ -1068,15 +1089,21 @@ function listenForClue(button){
   catch {voiceCapture=null;button.disabled=false;status.textContent='Speech recognition is unavailable.';}
 }
 const actions = {
-  settings, assistant, trailer,
+  settings, assistant, trailer, plans:()=>show(pricing(true),'plans'),
   'mobile-menu':()=>show('<h2>MovieDetect</h2><div class="mobile-nav-links">'+routes.map((path,i)=>'<a data-nav href="'+path+'">'+t(routeNames[i])+'</a>').join('')+
-    '<a data-nav href="/pricing">Pricing</a>'+installButton('plain')+(state.user?'<a data-nav href="/profile">Profile</a>':'<a data-nav href="/signin">Sign In</a><a data-nav href="/signup">Get Started</a>')+'</div>','drawer'), install:installApp, title:id=>detail(id), play, event:eventDetail,
+    '<button type="button" class="button outline" data-action="settings">'+t('Language and currency')+'</button>'+installButton('plain')+(state.user?'<a data-nav href="/profile">Profile</a>':'<a data-nav href="/signin">Sign In</a><a data-nav href="/signup">Get Started</a>')+'</div>','drawer'), install:installApp, title:id=>detail(id), play, event:eventDetail,
   signout:async()=>{try{await post('/api/auth/signout');state.user=null;state.memberships=[];pendingCheckout=null;resetViewer();navigate('/');}catch(error){announce(error.message);}}, close:closePanel,
   mode:useMode,'voice-listen':(_,button)=>listenForClue(button),
   'stream-title':id=>openStream('title',id),'stream-event':id=>openStream('event',id),
   'confirm-quote':(_,button)=>payMembership(activeQuote,button),
   'pay-installment':(id,button)=>payMembership({id},button),
   example:value=>{ document.querySelector('#clue').value=value; document.querySelector('#detect-form').requestSubmit(); },
+  'hero-dismiss':overlay=>{
+    if(!heroPlayback.playing)return;
+    dismissedHeroOverlays.add(overlay);
+    syncHeroOverlays();
+    document.querySelector('[data-action="hero-play"]')?.focus({preventScroll:true});
+  },
   'hero-play':toggleHeroPlayback, 'hero-mute':toggleHeroAudio, 'hero-expand':expandHero,
   'card-preview':(_,button)=>togglePreview(button.closest('.rail-card')),
   'card-mute':(_,button)=>togglePreviewAudio(button.closest('.rail-card')),
@@ -1208,7 +1235,8 @@ document.addEventListener('submit',async event=>{
     try{
       if(state.user)await post('/api/viewer/preferences',data);
       for(const key of viewerFields){state[key]=data[key];if(!state.user)persist(key,state[key]);}
-      dialog.close();render();
+      if(form.hasAttribute('data-from-plans')){render();show(pricing(true),'plans');}
+      else{dialog.close();render();}
     }catch(error){announce(error.message,true);}
     finally{button.disabled=false;}
     return;
