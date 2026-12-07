@@ -406,7 +406,7 @@ function expandHero() {
   modal.querySelector('.close')?.remove();
   modal.querySelector('[data-action="close"]').focus();
 }
-function poster(title) { return artwork(title.poster || title.id); }
+function poster(title) { return title.posterUrl||artwork(title.poster || title.id); }
 function cards(items,{featured=false,upcoming=false}={}) {
   return '<div class="poster-grid">'+items.map(title=>{
     const saved=state.user?.saved.includes(title.id);
@@ -650,7 +650,7 @@ function home() {
   const trending=trendingMovies;
   const byGenre=(...genres)=>movies.filter(title=>genres.includes(title.genre)&&!title.sample);
   const movieRows=[
-    [state.language==='en'?'Trending Now':t('Trending now'),trending],
+    [state.language==='en'?'Trending Now':t('Trending now'),trending,'/movies',{id:'regional-trending'}],
     ['New Releases',newMovies()],
     ['Popular',movies.filter(title=>!title.sample).slice(4,14)],
     ['Top Rated',sortedMovies.slice(0,9)],
@@ -749,6 +749,31 @@ function nextFreeMovies(page){
 function listedFreeMovies(data,scope){
   return scope==='trial'?data.movies:data.movies.filter(item=>scope==='in-app'?item.kind==='in-app':item.kind==='external');
 }
+const regionalTrendingRequests=new Map();
+function loadRegionalTrending(){
+  const shelf=main.querySelector('#regional-trending');
+  if(!shelf)return;
+  const country=state.country;
+  if(!regionalTrendingRequests.has(country)){
+    regionalTrendingRequests.set(country,getJson('/api/regional-trending?'+new URLSearchParams({country})).catch(()=>{
+      regionalTrendingRequests.delete(country);
+      return null;
+    }));
+  }
+  void regionalTrendingRequests.get(country).then(data=>{
+    if(!shelf.isConnected||state.country!==country)return;
+    const available=(data?.ids||[]).map(titleById).filter(Boolean);
+    const locallyProduced=movies.filter(title=>!title.sample&&title.productionCountries?.includes(country));
+    const selected=available.length?available:locallyProduced;
+    if(!selected.length)return;
+    if(shelf.contains(inlinePreview?.card))endPreview();
+    shelf.querySelector('.poster-grid').outerHTML=cards(selected.slice(0,12),{featured:true});
+    const market=new Intl.DisplayNames(state.language,{type:'region'}).of(country)||country;
+    const heading=shelf.querySelector('h2');
+    heading.textContent=available.length?heading.textContent+' · '+market:'Movies from '+market;
+    if(selected.length<2)shelf.querySelector('.rail-controls')?.remove();
+  });
+}
 function loadFreeMovies(){
   const section=main.querySelector('[data-free-movies]');
   if(!section)return;
@@ -807,7 +832,7 @@ function watch(kind='all') {
       shelf('Upcoming Episodes',upcomingShows(),'/tv-shows',{upcoming:true,id:'upcoming-shows'})+
       '<section class="section"><h2>All TV Shows</h2>'+cards(shows)+'</section>'
     : kind==='movie' && browseShelves
-    ? shelf('Trending Now',movies.filter(title=>!title.sample).slice(0,10))+
+    ? shelf('Trending Now',trendingMovies,'/movies',{id:'regional-trending'})+
       shelf('New Releases',newMovies())+
       shelf('Coming Soon',upcomingMovies(),'/movies?upcoming=1',{upcoming:true,id:'coming-soon'})+
       shelf('Top Rated',sortedMovies.slice(0,9))+
@@ -1116,7 +1141,7 @@ for (const path of Object.keys(info)) views[path]=()=>information(path);
 function render() {
   const path=route();
   if(!state.user && ['/watchlist','/profile'].includes(path))history.replaceState(null,'','/signin?redirect='+encodeURIComponent(path));
-  endPreview({resumeHero:false}); renderChrome(); main.innerHTML = views[route()](); connectHeroPlayer(); syncHeroOverlays(); scheduleHero(); loadFreeMovies(); }
+  endPreview({resumeHero:false}); renderChrome(); main.innerHTML = views[route()](); connectHeroPlayer(); syncHeroOverlays(); scheduleHero(); loadFreeMovies(); loadRegionalTrending(); }
 function navigate(path) { if(route()!==path.split('?')[0])dismissedHeroOverlays.clear(); document.querySelector('#header').classList.remove('header-hidden'); if (location.pathname+location.search!==path) history.pushState(null,'',path); render(); if(route()==='/profile'&&state.user)showProfile(); window.scrollTo(0,0); }
 function show(content,layout='') {
   endPreview({resumeHero:false});
