@@ -1077,24 +1077,55 @@ function profile() {
    ' · '+(record.sandbox?'Test payment':'Paid')+'</small></span><div><strong>'+formatMoney(record.amount,record.currency)+'</strong>'+
    (record.receipt?'<button type="button" class="plain inline-link" data-action="receipt" data-value="'+escape(record.receipt)+'">Receipt</button>':'')+'</div></li>').join('');
  const current=state.memberships.filter(member=>member.active&&!member.sandbox).map(member=>member.plan).join(' + ')||'Free';
- return '<section class="page-heading profile-heading">'+avatar+'<div><h1>Profile</h1><p>'+escape(user.name)+' · '+escape(user.email)+'</p><p>Current plan: '+escape(current)+'</p></div>'+
- (payment==='return'?'<p>Payment status updates after the provider confirms it. Refresh to check again.</p>':payment==='method-return'?'<p>Returned from Stripe payment settings.</p>':'')+
- '</section><section class="section page-actions"><a class="button outline" href="/watchlist" data-nav>Watchlist</a><button class="button outline" data-action="plans">Plans</button><button class="button outline" data-action="settings">Language and currency</button><button class="button" data-action="signout">Sign out</button></section>'+
- '<section class="section profile-grid"><form id="profile-form" class="stack-form"><h2>Account settings</h2>'+
- '<label>Display name<input name="name" value="'+escape(user.name)+'" required maxlength="100" autocomplete="name"></label>'+
- '<label>Profile picture<input name="avatar" type="file" accept="image/jpeg,image/png,image/webp"></label>'+
- (user.avatar?'<label class="check-label"><input name="removeAvatar" type="checkbox"> Remove current picture</label>':'')+
- '<label>Theme<select name="theme">'+['dark','light'].map(theme=>'<option value="'+theme+'" '+(theme===(user.theme||load('theme','dark'))?'selected':'')+'>'+theme[0].toUpperCase()+theme.slice(1)+'</option>').join('')+'</select></label>'+
- '<label class="check-label"><input name="installmentReminders" type="checkbox" '+(user.installmentReminders?'checked':'')+'> Show upcoming installment reminders in Profile</label>'+
- '<p class="form-status" role="status"></p><button class="button" type="submit">Save changes</button></form>'+
- '<article class="profile-panel"><h2>Email verification</h2><p>'+escape(user.email)+'</p><p>'+(user.emailVerified?'Verified':'Awaiting verification')+'</p>'+
- (!user.emailVerified?(capabilities.email?'<button class="button outline" data-action="verify-email-request">Send verification link</button>':'<p>Verification email is currently unavailable.</p>'):'')+
- '<p><a class="inline-link" href="/forgot-password" data-nav>Reset password</a></p></article></section>'+
- releaseRemindersPanel()+
- '<section class="section profile-billing"><h2>Billing</h2><p>Pausing suspends premium access and installment payments. The original paid period keeps running.</p>'+
- (capabilities.hostedPayments?'<button type="button" class="button outline" data-action="payment-method">Add a payment card through Stripe</button>':'<p>Payment cards become available once Stripe is configured.</p>')+(due?'<p class="billing-reminder" role="status">Installment reminder · '+formatMoney(due.amountDue,due.currency)+' due '+formatDate(due.nextDue)+'</p>':'')+
- '<h3>Memberships</h3>'+(membershipCards?'<div class="plan-grid">'+membershipCards+'</div>':'<p class="empty">No memberships yet.</p>')+
- '<h3>Payment history</h3>'+(payments?'<ul class="payment-history">'+payments+'</ul>':'<p class="empty">No payments recorded.</p>')+'</section>';
+ const sections=[['personal','face','Profile'],['preferences','globe','Preferences'],
+   ['security','check','Sign-in & security'],['reminders','bookmark','Reminders'],['billing','star','Billing']];
+ const hasEmail=!user.email?.endsWith('@firebase.invalid');
+ return '<div class="account-page"><header class="account-cover"><div><h1>Account settings</h1>'+
+   '<p>Manage your MovieDetect profile, viewing preferences, and membership.</p></div>'+
+   '<a class="button outline" href="/watchlist" data-nav>'+icon('bookmark')+' Watchlist</a></header>'+
+   '<div class="account-layout"><aside class="account-sidebar"><div class="account-identity">'+avatar+
+   '<div><strong>'+escape(user.name)+'</strong><span>'+escape(current)+' plan</span></div></div>'+
+   '<nav aria-label="Account settings">'+sections.map(([id,glyph,label])=>
+     '<a href="#'+id+'">'+icon(glyph)+' '+escape(label)+'</a>').join('')+'</nav>'+
+   '<button type="button" class="plain account-signout" data-action="signout">Sign out '+icon('arrow')+'</button></aside>'+
+   '<div class="account-content">'+
+   (payment==='return'?'<p class="account-message" role="status">Payment status updates after confirmation from Stripe.</p>':
+     payment==='method-return'?'<p class="account-message" role="status">Returned from Stripe payment settings.</p>':'')+
+   '<section id="personal" class="account-card"><h2>Profile</h2><p>Choose your display name, picture, and appearance.</p>'+
+   '<form id="profile-form" class="account-form"><div class="account-fields">'+
+   '<label>Display name<input name="name" value="'+escape(user.name)+'" required maxlength="100" autocomplete="name"></label>'+
+   '<label>Appearance<select name="theme">'+['dark','light'].map(theme=>'<option value="'+theme+'" '+
+     (theme===(user.theme||load('theme','dark'))?'selected':'')+'>'+theme[0].toUpperCase()+theme.slice(1)+'</option>').join('')+'</select></label></div>'+
+   '<div class="account-picture">'+avatar+'<div><label>Profile picture<input name="avatar" type="file" accept="image/jpeg,image/png,image/webp"></label>'+
+   (user.avatar?'<label class="check-label"><input name="removeAvatar" type="checkbox"> Remove current picture</label>':'')+
+   '</div></div><div class="account-save"><button class="button" type="submit">Save profile</button><p class="form-status" role="status"></p></div></form></section>'+
+   '<section id="preferences" class="account-card"><h2>Viewing preferences</h2><p>Set the language, market, and currency MovieDetect uses for your account.</p>'+
+   '<form id="settings-form" class="account-form" data-account-settings><div class="account-fields account-region">'+preferenceFields()+
+   '</div><div class="account-save"><button class="button" type="submit">Save preferences</button><p class="form-status" role="status"></p></div></form></section>'+
+   '<section id="security" class="account-card"><h2>Sign-in &amp; security</h2>'+
+   (hasEmail?'<div class="account-row"><div><strong>Email address</strong><p>'+escape(user.email)+'</p></div>'+
+     '<span class="account-badge'+(user.emailVerified?' verified':'')+'">'+(user.emailVerified?'Verified':'Awaiting verification')+'</span></div>'+
+     (!user.emailVerified?(capabilities.email?'<button class="button outline" type="button" data-action="verify-email-request">Send verification link</button>':
+     '<p>Verification email is currently unavailable.</p>'):'')+
+     '<div class="account-row"><div><strong>Password recovery</strong><p>Use the recovery option for your sign-in method.</p></div>'+
+     '<a class="button outline" href="/forgot-password" data-nav>Reset password</a>'+
+     '<a class="inline-link" href="/signin" data-nav>Firebase sign-in options</a></div>':
+     '<div class="account-row"><div><strong>Phone sign-in</strong><p>Use your mobile number and SMS code to sign in.</p></div></div>')+
+   '</section><section id="reminders" class="account-card"><h2>Reminders</h2>'+
+   '<form id="reminder-settings-form" class="account-form"><label class="check-label"><input name="installmentReminders" type="checkbox" '+
+    (user.installmentReminders?'checked':'')+'> Show upcoming installment reminders in your account</label>'+
+   '<div class="account-save"><button class="button outline" type="submit">Save reminders</button><p class="form-status" role="status"></p></div></form>'+
+   releaseRemindersPanel()+'</section>'+
+   '<section id="billing" class="account-card profile-billing"><h2>Membership &amp; billing</h2>'+
+   '<div class="account-row"><div><strong>'+escape(current)+' plan</strong><p>Pausing premium access keeps your original paid-through date.</p></div>'+
+   '<button type="button" class="button outline" data-action="plans">View plans</button></div>'+
+   (capabilities.hostedPayments?'<button type="button" class="button outline" data-action="payment-method">Add or update a card through Stripe</button>':
+      '<p>Payment cards become available once Stripe is configured.</p>')+
+   (due?'<p class="billing-reminder" role="status">Installment reminder · '+formatMoney(due.amountDue,due.currency)+' due '+formatDate(due.nextDue)+'</p>':'')+
+   '<h3>Memberships</h3>'+(membershipCards?'<div class="plan-grid">'+membershipCards+'</div>':'<p class="empty">No memberships yet.</p>')+
+   '<h3>Payment history</h3>'+(payments?'<ul class="payment-history">'+payments+'</ul>':'<p class="empty">No payments recorded.</p>')+'</section>'+
+   '<section class="account-card account-help"><h2>Need help?</h2><button type="button" class="button outline" data-action="support">Contact support</button>'+
+   '<a class="inline-link" href="/privacy" data-nav>Privacy policy</a></section></div></div></div>';
 }
 function releaseRemindersPanel(){
   const reminders=state.releaseReminders;
@@ -1113,7 +1144,7 @@ function releaseRemindersPanel(){
         reminder.kind==='playback'&&reminder.status==='available'?'<button class="button outline" type="button" data-action="title" data-value="'+title.id+'">View title</button>':'')+
       '<button class="button outline" type="button" data-action="release-remove" data-value="'+title.id+'" data-kind="'+reminder.kind+'" data-country="'+reminder.country+'" aria-label="Remove '+releaseKinds[reminder.kind]+' reminder for '+escape(title.title)+'">Remove</button></div></li>';
   }).join('');
-  return '<section class="section release-reminders"><h2>Release reminders</h2>'+
+  return '<section class="release-reminders"><h3>Release reminders</h3>'+
     (list?'<p>Dates and availability can change. Check for updates when you open MovieDetect.</p><ul class="payment-history">'+list+'</ul>'+
       '<button type="button" class="button outline" data-action="release-check">Check for updates</button>':
       '<p>Use Notify Me on a title to add an in-app reminder.</p>')+'</section>';
@@ -1140,13 +1171,13 @@ function notifyTitle(id){
 }
 async function changeReleaseReminder(id,button,saved){
   button.disabled=true;
-  const fromProfile=dialog.dataset.panel==='profile';
+  const fromProfile=Boolean(button.closest('.account-page'));
   const scroll=dialog.scrollTop;
   try{
     const {reminders}=await post('/api/viewer/releases',{titleId:id,kind:button.dataset.kind,country:button.dataset.country,saved});
     state.releaseReminders=reminders;
-    if(!dialog.open||!button.isConnected)return;
-    if(fromProfile)showProfile();else notifyTitle(id);
+    if(!button.isConnected)return;
+    if(fromProfile)render();else if(dialog.open)notifyTitle(id);
     dialog.scrollTop=scroll;
     announce(saved?'Reminder saved.':'Reminder removed.');
   }catch(error){announce(error.message,true);}
@@ -1154,7 +1185,8 @@ async function changeReleaseReminder(id,button,saved){
 }
 function showProfile(){
   if(!state.user){navigate('/signin?redirect=%2Fprofile');return;}
-  show(profile(),'profile');
+  if(dialog.open)dialog.close();
+  navigate('/profile');
 }
 function verifyEmail(){
   const token=location.hash.slice(1);
@@ -1252,7 +1284,7 @@ function systemStatus() {
  return '<section class="page-heading"><h1>System Status</h1><p>Current capabilities of the MovieDetect preview.</p><div class="page-actions"><a class="button" href="/api/health">Health Check</a><a class="button outline" href="/contact" data-nav>Contact Support</a></div></section>'+
  '<section class="section event-grid">'+components.map(([name,description])=>'<article class="event-card"><h2>'+name+'</h2><p>'+description+'</p></article>').join('')+'</section>';
 }
-const views = {'/':home,'/detect':()=>detectBox(),'/watch':()=>watch(),'/movies':()=>watch('movie'),'/tv-shows':()=>watch('tv'),'/genres':genres,'/live':live,'/sports':live,'/library':library,'/watchlist':library,'/plans':()=>pricing(),'/pricing':referencePricing,'/profile':()=>'<section class="page-heading"><button class="button" data-action="profile">Open account settings</button></section>','/signin':()=>authPage(),'/signup':()=>authPage(true),'/contact':contact,'/forgot-password':recovery,'/reset-password':recovery,'/verify-email':verifyEmail,'/recover':recovery,'/status':systemStatus};
+const views = {'/':home,'/detect':()=>detectBox(),'/watch':()=>watch(),'/movies':()=>watch('movie'),'/tv-shows':()=>watch('tv'),'/genres':genres,'/live':live,'/sports':live,'/library':library,'/watchlist':library,'/plans':()=>pricing(),'/pricing':referencePricing,'/profile':profile,'/signin':()=>authPage(),'/signup':()=>authPage(true),'/contact':contact,'/forgot-password':recovery,'/reset-password':recovery,'/verify-email':verifyEmail,'/recover':recovery,'/status':systemStatus};
 for (const path of Object.keys(info)) views[path]=()=>information(path);
 let firebaseConfigRequest;
 let lastFirebasePage;
@@ -1291,7 +1323,7 @@ function render() {
     }).catch(()=>{});
   }
 }
-function navigate(path) { if(route()!==path.split('?')[0])dismissedHeroOverlays.clear(); document.querySelector('#header').classList.remove('header-hidden'); if (location.pathname+location.search!==path) history.pushState(null,'',path); render(); if(route()==='/profile'&&state.user)showProfile(); window.scrollTo(0,0); }
+function navigate(path) { if(route()!==path.split('?')[0])dismissedHeroOverlays.clear(); document.querySelector('#header').classList.remove('header-hidden'); if (location.pathname+location.search!==path) history.pushState(null,'',path); render(); window.scrollTo(0,0); }
 function show(content,layout='') {
   endPreview({resumeHero:false});
   stopTracking();
@@ -1315,12 +1347,18 @@ function announce(message,error=false) {
   clearTimeout(noticeTimers.get(target));
   noticeTimers.set(target,setTimeout(()=>{target.textContent='';},4200));
 }
-function settings() {
+function preferenceFields() {
   const options = (values,current) => Object.entries(values).map(([value,label])=>'<option value="'+value+'" '+(value===current?'selected':'')+'>'+label+'</option>').join('');
   const display=new Intl.DisplayNames(state.language,{type:'region'});
   const marketOptions=Object.fromEntries(markets.map(code=>[code,display.of(code)||code]).sort((a,b)=>a[1].localeCompare(b[1],state.language)));
+  return '<label>Interface language<select name="language">'+options(languageOptions,state.language)+'</select></label>'+
+    '<label>Viewing market<select name="country">'+options(marketOptions,state.country)+'</select></label>'+
+    '<label>Billing currency<select name="currency">'+options(Object.fromEntries(Object.keys(prices).map(key=>[key,key])),state.currency)+'</select></label>';
+}
+function settings() {
   const fromPlans=dialog.dataset.panel==='plans';
-  show('<h2>'+t('Language and currency')+'</h2><form id="settings-form"'+(fromPlans?' data-from-plans':'')+'><label>Interface language<select name="language">'+options(languageOptions,state.language)+'</select></label><label>Viewing market<select name="country">'+options(marketOptions,state.country)+'</select></label><label>Billing currency<select name="currency">'+options(Object.fromEntries(Object.keys(prices).map(key=>[key,key])),state.currency)+'</select></label><button class="button" type="submit">'+t('Done')+'</button></form>');
+  show('<h2>'+t('Language and currency')+'</h2><form id="settings-form"'+(fromPlans?' data-from-plans':'')+'>'+
+    preferenceFields()+'<button class="button" type="submit">'+t('Done')+'</button></form>');
 }
 function shareTitleUrl(id){
   const url=new URL('/watch',location.origin);
@@ -1914,12 +1952,10 @@ const actions = {
   'release-remove':(id,button)=>changeReleaseReminder(id,button,false),
   'release-check':async(_,button)=>{
     button.disabled=true;
-    const scroll=dialog.scrollTop;
     try{
       state.releaseReminders=(await getJson('/api/viewer/releases?check=1')).reminders;
-      if(!dialog.open||!button.isConnected)return;
-      showProfile();
-      dialog.scrollTop=scroll;
+      if(!button.isConnected)return;
+      render();
       announce('Release reminders checked.');
     }catch(error){announce(error.message,true);}
     finally{button.disabled=false;}
@@ -1932,7 +1968,7 @@ const actions = {
       const paused=button.dataset.paused!=='true';
       await post('/api/billing/pause',{id,paused});
       await refreshMemberships();
-      showProfile();
+      if(button.isConnected)render();
       announce(paused?'Membership paused. Your paid-through date stays the same.':'Membership resumed.');
     }catch(error){announce(error.message,true);}
     finally{button.disabled=false;}
@@ -2184,27 +2220,32 @@ document.addEventListener('submit',async event=>{
     finally{button.disabled=false;}
     return;
   }
-  if(form.id==='profile-form'||form.id==='verify-email-form'){
+  if(['profile-form','reminder-settings-form','verify-email-form'].includes(form.id)){
     event.preventDefault();
     const button=form.querySelector('button[type="submit"]');
     const status=form.querySelector('.form-status');
     button.disabled=true;status.textContent='';
     try{
-      if(form.id==='profile-form'){
+      if(form.id!=='verify-email-form'){
         const data=new FormData(form);
-        const payload={name:data.get('name'),theme:data.get('theme'),installmentReminders:data.has('installmentReminders')};
+        const reminders=form.id==='reminder-settings-form';
+        const payload={name:reminders?state.user.name:data.get('name'),theme:reminders?(state.user.theme||load('theme','dark')):data.get('theme'),
+          installmentReminders:reminders?data.has('installmentReminders'):state.user.installmentReminders};
         const file=data.get('avatar');
         if(file?.size)payload.avatar=await profilePicture(file);
         else if(data.has('removeAvatar'))payload.avatar='';
         state.user=(await post('/api/auth/profile',payload)).user;
-        renderChrome();showProfile();
-        modal.querySelector('#profile-form .form-status').textContent='Profile saved.';
+        if(form.isConnected){
+          render();
+          const saved=document.getElementById(form.id);
+          saved.querySelector('.form-status').textContent=reminders?'Reminder settings saved.':'Profile saved.';
+          saved.querySelector('button[type="submit"]').focus({preventScroll:true});
+        }
       }else{
         await post('/api/auth/verification/confirm',{token:location.hash.slice(1)});
         state.user=(await getJson('/api/auth/me')).user;
         history.replaceState(null,'',state.user?'/profile':'/signin');
         render();
-        if(state.user)showProfile();
         announce('Email verified.');
       }
     }catch(error){status.textContent=error.message;}
@@ -2220,8 +2261,19 @@ document.addEventListener('submit',async event=>{
       if(state.user)await post('/api/viewer/preferences',data);
       for(const key of viewerFields){state[key]=data[key];if(!state.user)persist(key,state[key]);}
       if(form.hasAttribute('data-from-plans')){render();show(pricing(true),'plans');}
-      else{dialog.close();render();}
-    }catch(error){announce(error.message,true);}
+      else if(form.hasAttribute('data-account-settings')){
+        render();
+        const saved=document.getElementById(form.id);
+        if(saved){
+          saved.querySelector('.form-status').textContent='Preferences saved.';
+          saved.querySelector('button[type="submit"]').focus({preventScroll:true});
+        }
+      }else{dialog.close();render();}
+    }catch(error){
+      const status=form.querySelector('.form-status');
+      if(status)status.textContent=error.message;
+      else announce(error.message,true);
+    }
     finally{button.disabled=false;}
     return;
   }
@@ -2332,7 +2384,6 @@ document.addEventListener('submit',async event=>{
 if(state.user)await Promise.all([refreshMemberships(),refreshViewer()]);
 else resetViewer();
 render();
-if(route()==='/profile'&&state.user)showProfile();
 openSharedTitle();
 window.addEventListener('offline',()=>{state.offline=true;updateConnection();});
 window.addEventListener('online',()=>{
