@@ -757,3 +757,9 @@ body:has(#dialog[open]){overflow:hidden}
 .playback-search img{animation:playback-search-pulse 1.3s ease-in-out infinite alternate}
 @keyframes playback-search-pulse{to{transform:scale(1.12);opacity:.56}}
 @media(prefers-reduced-motion:reduce){.playback-search img{animation:none}}
+
+.free-movies .shelf-actions{justify-content:flex-end;flex-wrap:wrap}
+.free-movies .shelf-actions>a[href*="source=youtube"]{display:inline-flex}
+.rail-card .youtube-card-controls{opacity:1;pointer-events:auto}
+.rail-card:has(.youtube-card-controls) .card-caption{bottom:49px}
+.youtube-card-controls .card-play{white-space:nowrap}
