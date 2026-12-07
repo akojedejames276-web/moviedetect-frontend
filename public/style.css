@@ -607,6 +607,13 @@ body:has(#dialog[open]){overflow:hidden}
 .hero-search,.hero-title-overlay{position:relative}
 .hero-title-overlay{pointer-events:auto;margin-right:auto}
 .hero-controls{margin-left:auto}
+.home-hero:has(.hero-search) .hero-controls{margin-right:0}
+@media(min-width:641px){
+ .home-hero:has(.hero-search) .hero-overlays{left:clamp(8px,1.6vw,24px);right:clamp(12px,1.8vw,24px);bottom:0}
+}
+@media(max-width:640px){
+ .home-hero:has(.hero-search){padding-bottom:8px}
+}
 [data-hero-overlay][hidden],.hero-dismiss[hidden]{display:none}
 .hero-dismiss{position:absolute;top:0;right:0;z-index:2;background:#061012e6;border:1px solid #4e676b;border-radius:50%}
 .hero-search .hero-dismiss{top:-16px;right:0}
