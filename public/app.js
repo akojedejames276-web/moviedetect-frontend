@@ -351,6 +351,13 @@ function connectHeroPlayer() {
   },{once:true});
 }
 window.addEventListener('message',event=>{
+  const fullPlayer=dialog.open&&modal.querySelector('[data-full-youtube]');
+  if(fullPlayer&&event.origin===playerOrigin&&event.source===fullPlayer.contentWindow){
+    let message;
+    try{message=typeof event.data==='string'?JSON.parse(event.data):event.data;}catch{return;}
+    if(message?.event==='onError')fullPlayer.dispatchEvent(new Event('error'));
+    return;
+  }
   if(event.origin===playerOrigin && event.source && event.source===inlinePreview?.player?.contentWindow){receivePreviewEvent(event.data);return;}
   const player=document.querySelector('#hero-player');
   if(event.origin!==playerOrigin || !player || event.source!==player.contentWindow) return;
@@ -571,6 +578,26 @@ function resultWatchPanel(title){
     viewLink+(capabilities.watchProviders?'<div class="regional-providers" aria-live="polite"></div>':
       '<p class="subtle">Regional provider listings are currently unavailable.</p>')+'</section>';
 }
+const playbackChecks=new Map();
+function warmPlayback(ids,kind='title'){
+  const country=state.country;
+  const keys=[...new Set(ids)].slice(0,8);
+  const prefix=kind+':'+country+':'+(state.user?.id||'guest')+':';
+  const pending=keys.filter(id=>(playbackChecks.get(prefix+id)?.until||0)<=Date.now());
+  if(pending.length){
+    const request=getJson('/api/playback-availability?'+new URLSearchParams({ids:pending.join(','),country,kind}))
+      .then(data=>data.titles).catch(()=>({}));
+    for(const id of pending){
+      const key=prefix+id;
+      const entry={until:Date.now()+60000,promise:request.then(data=>data[id]||'retry')};
+      playbackChecks.set(key,entry);
+      void entry.promise.then(status=>{if(status==='retry'&&playbackChecks.get(key)===entry)playbackChecks.delete(key);});
+    }
+    if(playbackChecks.size>120)playbackChecks.delete(playbackChecks.keys().next().value);
+  }
+  return Promise.all(keys.map(id=>playbackChecks.get(prefix+id)?.promise));
+}
+
 function showResults({scroll=0,focusAction='',focusId=''}={}){
   const [best,...alternatives]=state.matches||[];
   const count=state.matches?.length||0;
@@ -594,6 +621,7 @@ function showResults({scroll=0,focusAction='',focusId=''}={}){
   const results='<section id="results" class="result-screen" tabindex="-1"><header><h2>Search Results</h2><p>'+summary+'</p></header>'+
     bestCard+refinement+resultCards+'</section>';
   show(results,'results');
+  if(count)void warmPlayback(state.matches.map(title=>title.id));
   const watchPanel=modal.querySelector('.result-watch');
   if(watchPanel&&capabilities.watchProviders){
     const market=watchPanel.querySelector('select');
@@ -670,7 +698,7 @@ function home() {
   return hero()+continueWatching()+
     '<div class="home-movie-rows">'+movieRows.map(args=>shelf(...args)).join('')+'</div>'+freeMovieSection()+
     shelf('Coming Soon',upcomingMovies(),'/movies?upcoming=1',{upcoming:true,id:'coming-soon'})+
-    homeFeatures()+
+    freeMovieSection(false,'youtube',true)+homeFeatures()+
     '<div class="home-series-rows">'+seriesRows.map(([label,items,options])=>shelf(label,items,'/tv-shows',options)).join('')+'</div>'+
     homeEvents();
 }
@@ -697,7 +725,7 @@ function homeEvents(){
     '<div class="event-shortcuts">'+['Football','Basketball','Baseball','Soccer','Tennis','Golf','Hockey','Boxing'].map(category=>'<a href="/sports?category='+category+'" data-nav><span aria-hidden="true"></span>'+category+'</a>').join('')+'</div></div></section>';
 }
 const freeMoviesByRegion=new Map();
-function freeMovieSection(full=false,source=null){
+function freeMovieSection(full=false,source=null,trending=false){
   const youtube=source==='youtube';
   const label=full?'h1':'h2';
   const market=new Intl.DisplayNames(state.language,{type:'region'}).of(state.country)||state.country;
@@ -705,7 +733,7 @@ function freeMovieSection(full=false,source=null){
   const nav=youtube?'<a data-nav href="/watch?free=1">All free movies</a>':
     '<a data-nav href="/watch?free=1&amp;source=youtube">Free on YouTube</a>';
   return '<section class="section free-movies'+(full?'':' home-shelf')+'"><div class="section-head"><div><'+label+'>'+
-    (youtube?'Free Movies on YouTube':'Watch Free')+'</'+label+'><p>'+escape(market)+'</p></div>'+
+    (youtube?(trending?'Popular Free Movies on YouTube':'Free Movies on YouTube'):'Watch Free')+'</'+label+'><p>'+escape(market)+'</p></div>'+
     '<div class="shelf-actions">'+nav+
     (full?'<button type="button" class="button outline" data-action="settings">Change viewing region</button>':
       '<a data-nav href="/watch?free=1">View all '+icon('arrow')+'</a>')+'</div></div>'+
@@ -726,8 +754,9 @@ function freeMovieCard(item,youtube=false){
   const props=' data-action="stream-title" data-value="'+escape(item.id)+'" aria-label="'+escape('Watch '+item.title)+'"';
   const control=(className,content)=>'<button type="button" class="'+className+'"'+props+'>'+content+'</button>';
   if(youtube){
-    return posterCard(item,art,control('card-open',''),'<div class="card-controls youtube-card-controls">'+
-      control('card-play',icon('play')+'<span>Watch Now</span>')+'</div>');
+    const trailer=item.trailer||known?.trailer;
+    return posterCard({...item,trailer},art,control('card-open',''),'<div class="card-controls youtube-card-controls">'+
+      (validPreview(trailer)?previewControls(trailer):control('card-play',icon('play')+'<span>Watch Now</span>'))+'</div>');
   }
   const entry={...item,trailer:item.trailer||known?.trailer,lookupPreviewId:known?.id};
   return posterCard(entry,art,control('card-open',''),'<div class="card-controls">'+
@@ -776,8 +805,9 @@ function loadRegionalTrending(){
   });
 }
 function loadFreeMovies(){
-  const section=main.querySelector('[data-free-movies]');
-  if(!section)return;
+  for(const section of main.querySelectorAll('[data-free-movies]'))loadFreeMovieSection(section);
+}
+function loadFreeMovieSection(section){
   const scope=section.dataset.freeScope;
   void freeMoviesPage(state.country,1,scope).then(data=>{
     if(!section.isConnected)return;
@@ -1235,6 +1265,7 @@ function detail(id,{fromResults=false,scroll=0,focus=''}={}) {
     (matched?confidenceBadge(matched):'')+'</div></div><div class="detail-columns"><div>'+genreTags(title)+
     '<section><h3>Overview</h3><p>'+escape(title.description)+'</p></section>'+(title.cast?'<section><h3>Cast &amp; Crew</h3><p>'+escape(title.cast)+'</p></section>':'')+
     '<div class="detail-actions">'+action+watchlistButton(id)+'<button type="button" class="button outline" data-action="notify-title" data-value="'+id+'">Notify Me</button>'+'<button type="button" class="button outline" data-action="title-feedback" data-value="'+id+'">'+icon('message')+' Feedback</button>'+shareMenu(title)+'</div>'+
+    '<p class="title-playback-status" role="status"><img src="/icon.svg" alt="" width="20" height="20"> Checking playback sources…</p>'+
     (releaseDate(title)?'<p>Scheduled '+releaseDateLabel(releaseDate(title))+
       (title.releaseSource?' · <a class="inline-link" href="'+escape(title.releaseSource)+'" target="_blank" rel="noopener">Release source</a>':'')+'</p>':'')+
     '</div><aside><details class="watch-options-dropdown"><summary>Legal Watch Options</summary><div class="watch-options-scroll" role="region" aria-label="Provider listings" tabindex="0"><p class="watch-note">'+viewing+'</p>'+
@@ -1243,6 +1274,14 @@ function detail(id,{fromResults=false,scroll=0,focus=''}={}) {
     (title.attribution?'<p>'+escape(title.attribution)+' <a class="inline-link" href="'+escape(title.licenseSource||'https://peach.blender.org/about/')+'" target="_blank" rel="noopener">License</a></p>':'')+
     '<div class="regional-providers" data-watch-id="'+id+'"></div></div></details><section><h3>Ratings &amp; Reviews</h3>'+rating+'</section></aside></div>'+(similar.length?'<section class="detail-similar"><h3>Similar titles</h3>'+cards(similar)+'</section>':'')+
     '<div class="detail-rails"><div data-title-recommendations>'+recommendationsRail(picks)+'</div>'+shelf('Trending Now',trending,null)+'</div></article>','detail');
+  const finding=modal.querySelector('.title-playback-status');
+  const country=state.country;
+  void warmPlayback([id]).then(([status])=>{
+    if(!finding.isConnected||state.country!==country)return;
+    const messages={available:'Full playback is available in MovieDetect.',membership:'Full playback requires an eligible membership.',
+      region:'Playback is unavailable in this region.',unavailable:'No verified in-app stream is available.',retry:'Playback sources could not be checked. Try Watch Now to retry.'};
+    finding.textContent=messages[status]||messages.retry;
+  });
   loadTitleRecommendations(id);
   if(focus)modal.querySelector('[data-action="'+CSS.escape(focus)+'"]')?.focus({preventScroll:true});
   dialog.scrollTop=scroll;
@@ -1346,11 +1385,19 @@ function eventDetail(id) {
   const event=events.find(item=>item.id===id);
   if(!event)return;
   show('<small class="subtle">'+(event.sample?'Sample event · ':'')+event.type+'</small><h2>'+escape(event.title)+'</h2><p>'+eventDate(event)+'</p><p>'+escape(event.note||'')+'</p>'+
+    '<p class="title-playback-status" role="status"><img src="/icon.svg" alt="" width="20" height="20"> Checking playback sources…</p>'+
     (event.playable?'<button class="button" data-action="stream-event" data-value="'+id+'">Watch</button>':
      '<button class="button outline" data-action="reminder" data-value="'+id+'">'+(state.reminder.includes(id)?'Remove saved reminder':'Save reminder to Library')+'</button>'));
+  const status=modal.querySelector('.title-playback-status');
+  void warmPlayback([id],'event').then(([result])=>{
+    if(!status.isConnected)return;
+    const labels={available:'Playback is available in MovieDetect.',membership:'Playback requires an eligible membership.',
+      region:'Playback is unavailable in this region.',retry:'Playback sources could not be checked.'};
+    status.textContent=labels[result]||'No verified in-app stream is available for this event.';
+  });
 }
 function stopStream(){streamPlayer?.destroy();streamPlayer=null;}
-async function openStream(kind,id) {
+async function openStream(kind,id,skip=[]) {
   if(kind==='title'&&!requirePlaybackAccount(()=>openStream(kind,id)))return;
   const title=kind==='title'?titleById(id)?.title:events.find(event=>event.id===id)?.title;
   if(!title)return;
@@ -1358,7 +1405,7 @@ async function openStream(kind,id) {
     '<img src="/icon.svg" alt="" width="52" height="52"><p>Finding a playback source…</p></div>');
   let slot=modal.firstElementChild;
   try {
-    const response=await fetch('/api/playback?'+new URLSearchParams({kind,id,country:state.country}));
+    const response=await fetch('/api/playback?'+new URLSearchParams({kind,id,country:state.country,skip:skip.join(',')}));
     const data=await response.json();
     if(!dialog.open || modal.firstElementChild!==slot)return;
     if(response.status===401&&kind==='title'){
@@ -1377,13 +1424,28 @@ async function openStream(kind,id) {
     if(!response.ok)throw new Error(data.error);
     const source=data.stream;
     const trialLimit=data.trialLimitSeconds;
+    let switched=false;
+    const fallback=()=>{
+      if(!data.hasFallback||switched||!dialog.open||modal.firstElementChild!==slot)return false;
+      switched=true;
+      void openStream(kind,id,[...skip,data.sourceKey]);
+      return true;
+    };
     if(source.type==='youtube'){
       const film=kind==='title'?titleById(id):null;
-      const embed='https://www.youtube-nocookie.com/embed/'+source.id+'?'+new URLSearchParams({playsinline:'1',cc_lang_pref:state.language});
+      const embed='https://www.youtube-nocookie.com/embed/'+source.id+'?'+new URLSearchParams({playsinline:'1',cc_lang_pref:state.language,enablejsapi:'1',origin:location.origin});
       const credit=film?.attribution&&film.licenseSource?'<p>'+escape(film.attribution)+' · <a class="inline-link" href="'+
         escape(film.licenseSource)+'" target="_blank" rel="noopener">License and film credits</a></p>':'';
-      show('<h2>'+escape(title)+'</h2><iframe class="trailer full-player" title="'+escape(title)+'" src="'+escape(embed)+
+      show('<h2>'+escape(title)+'</h2><iframe class="trailer full-player" data-full-youtube title="'+escape(title)+'" src="'+escape(embed)+
         '" allow="autoplay; encrypted-media; fullscreen" allowfullscreen></iframe>'+credit,'stream');
+      slot=modal.firstElementChild;
+      const iframe=modal.querySelector('iframe');
+      if(data.hasFallback)iframe.insertAdjacentHTML('afterend','<button class="button outline" type="button" data-next-playback>Try another source</button>');
+      modal.querySelector('[data-next-playback]')?.addEventListener('click',fallback);
+      iframe.addEventListener('error',fallback,{once:true});
+      iframe.addEventListener('load',()=>{
+        iframe.contentWindow?.postMessage(JSON.stringify({event:'listening',id:'full-playback'}),playerOrigin);
+      },{once:true});
       return;
     }
     if(source.type==='provider'){
@@ -1425,13 +1487,13 @@ async function openStream(kind,id) {
       };
       for(const event of ['timeupdate','seeking','play'])video.addEventListener(event,enforceLimit);
     }
-    video.addEventListener('error',()=>{status.textContent='Playback failed. Close this player and try again.';});
+    video.addEventListener('error',()=>{if(!fallback())status.textContent='Playback failed. Close this player and try again.';});
     if(source.type==='hls' && !video.canPlayType('application/vnd.apple.mpegurl')){
       const {default:Hls}=await import('/hls.mjs');
       if(!video.isConnected)return;
-      if(!Hls.isSupported())throw new Error('This browser does not support this stream.');
+      if(!Hls.isSupported()){if(fallback())return;throw new Error('This browser does not support this stream.');}
       streamPlayer=new Hls();
-      streamPlayer.on(Hls.Events.ERROR,(_,error)=>{if(error.fatal)status.textContent='The stream is temporarily unavailable.';});
+      streamPlayer.on(Hls.Events.ERROR,(_,error)=>{if(error.fatal&&!fallback())status.textContent='The stream is temporarily unavailable.';});
       streamPlayer.loadSource(source.url);streamPlayer.attachMedia(video);
     }else video.src=source.url;
   }catch(error){
@@ -1548,6 +1610,7 @@ async function sendAssistantMessage(clue,form){
     const {combined,result}=await findClueMatches(clue,assistantQuery);
     if(!form.isConnected||!dialog.open)return;
     assistantQuery=combined;
+    if(result.results.length)void warmPlayback(result.results.map(title=>title.id));
     const reply=assistantReply(result);
     assistantMessages.push({clue,reply,results:result.results});
     log.insertAdjacentHTML('beforeend',assistantBubble('bot',reply,result.results));

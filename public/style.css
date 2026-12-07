@@ -763,3 +763,7 @@ body:has(#dialog[open]){overflow:hidden}
 .rail-card .youtube-card-controls{opacity:1;pointer-events:auto}
 .rail-card:has(.youtube-card-controls) .card-caption{bottom:49px}
 .youtube-card-controls .card-play{white-space:nowrap}
+
+.title-playback-status{display:flex;align-items:center;gap:8px;margin-top:10px}
+.title-playback-status img{animation:playback-search-pulse 1.3s ease-in-out infinite alternate}
+@media(prefers-reduced-motion:reduce){.title-playback-status img{animation:none}}
