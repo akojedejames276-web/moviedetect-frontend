@@ -54,6 +54,7 @@ const features = [
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const playerOrigin = 'https://www.youtube-nocookie.com';
 let inlinePreview = null;
+let hoverFilm=null;
 const heroPlayback = { playing:!reducedMotion.matches, muted:true, expanded:false, timer:null };
 const sampleEvents = [
   {id:'football', type:'Football', title:'Football match', note:'Match broadcast preview', hours:24, icon:'ball'},
@@ -369,6 +370,13 @@ function connectHeroPlayer() {
   },{once:true});
 }
 window.addEventListener('message',event=>{
+  if(event.origin===playerOrigin&&event.source&&event.source===hoverFilm?.player?.contentWindow){
+    let data;
+    try{data=typeof event.data==='string'?JSON.parse(event.data):event.data;}catch{return;}
+    if(data?.event==='onError')hoverFilm.failed();
+    else if(data?.event==='onStateChange'&&data.info===1||data?.info?.playerState===1)hoverFilm.loaded();
+    return;
+  }
   const fullPlayer=dialog.open&&modal.querySelector('[data-full-youtube]');
   if(fullPlayer&&event.origin===playerOrigin&&event.source===fullPlayer.contentWindow){
     let message;
@@ -383,11 +391,11 @@ window.addEventListener('message',event=>{
   try { data=typeof event.data==='string'?JSON.parse(event.data):event.data; } catch { return; }
   if(data?.event==='onReady'){
     heroCommand(heroPlayback.muted?'mute':'unMute');
-    heroCommand(heroPlayback.playing && !inlinePreview?'playVideo':'pauseVideo');
+    heroCommand(heroPlayback.playing && !inlinePreview&&!hoverFilm?'playVideo':'pauseVideo');
   }
   const playerState=data?.event==='onStateChange'?data.info:data?.info?.playerState;
   if(playerState===1)player.classList.add('is-playing');
-  if(playerState===2 && heroPlayback.playing && !dialog.open && !inlinePreview && !document.hidden){
+  if(playerState===2 && heroPlayback.playing && !dialog.open && !inlinePreview && !hoverFilm && !document.hidden){
     heroPlayback.playing=false;
     refreshHero(['.hero-controls']);
     scheduleHero();
@@ -396,7 +404,7 @@ window.addEventListener('message',event=>{
 });
 function scheduleHero() {
   clearTimeout(heroPlayback.timer);
-  if(!document.querySelector('#featured') || heroFeatures().length<2 || !heroPlayback.playing || heroPlayback.expanded || inlinePreview || dialog.open || document.hidden) return;
+  if(!document.querySelector('#featured') || heroFeatures().length<2 || !heroPlayback.playing || heroPlayback.expanded || inlinePreview || hoverFilm || dialog.open || document.hidden) return;
   heroPlayback.timer=setTimeout(()=>{
     state.hero=(state.hero+1)%heroFeatures().length;
     refreshHero(['.hero-visual','.hero-title-overlay']);
@@ -457,7 +465,7 @@ function previewAttributes(id,title,lookupId){
     (lookupId?' data-preview-lookup="'+escape(lookupId)+'"':''):'';
 }
 function posterCard(title,art,open,controls,date=title.year,featured=false){
-  return '<article class="rail-card"'+(title.id?' data-title="'+escape(title.id)+'"':'')+(featured?' data-featured':'')+previewAttributes(title.trailer,title.title,title.lookupPreviewId)+
+  return '<article class="rail-card"'+(title.id?' data-title="'+escape(title.id)+'"':'')+(featured?' data-featured':'')+(title.fullFilmHover?' data-full-film-hover':'')+previewAttributes(title.trailer,title.title,title.lookupPreviewId)+
     '><img src="'+escape(art)+'" alt="" loading="lazy"><div class="card-video"></div>'+open+
     '<span class="preview-state" aria-hidden="true"></span><div class="card-caption"><strong>'+escape(title.title)+'</strong><div><span>'+escape(date)+'</span>'+
     (title.rating?'<span class="card-rating"><b aria-hidden="true">★</b> '+escape(title.rating)+'</span>':'')+'</div></div>'+controls+'</article>';
@@ -488,6 +496,18 @@ function receivePreviewEvent(payload) {
   updatePreview();
 }
 function endPreview({resumeHero=true}={}) {
+  if(hoverFilm){
+    const {card,player,controller,hls}=hoverFilm;
+    hoverFilm=null;
+    controller.abort();
+    hls?.destroy();
+    if(player instanceof HTMLVideoElement){player.pause();player.removeAttribute('src');player.load();}
+    player?.remove();
+    card.classList.remove('preview-active','preview-visible');
+    card.querySelector('.preview-state').textContent='';
+    if(resumeHero&&heroPlayback.playing&&!dialog.open&&!document.hidden)heroCommand('playVideo');
+    scheduleHero();
+  }
   if(previewLookup){
     previewLookup.card.querySelector('.preview-state').textContent='';
     previewLookup=null;
@@ -785,7 +805,7 @@ function freeMovieCard(item){
   const known=titleById(item.id);
   const art=item.poster||(known?poster(known):artwork('catalog-placeholder'));
   const action=' data-action="stream-title" data-value="'+escape(item.id)+'" aria-label="'+escape('Watch '+item.title)+'"';
-  const entry={...item,trailer:item.trailer||known?.trailer,lookupPreviewId:known?.id};
+  const entry={...item,fullFilmHover:true};
   return posterCard(entry,art,'<button type="button" class="card-open"'+action+'></button>',
     '<div class="card-controls youtube-card-controls"><button type="button" class="card-play"'+action+'>'+
     icon('play')+'<span>Watch Now</span></button></div>');
@@ -871,7 +891,7 @@ function loadFreeMovieSection(section){
       const query=section.querySelector('[aria-label="Search free movies"]')?.value.trim().toLowerCase();
       const selected=items.filter(item=>(!genre||genreOf(item)===genre)&&(!industry||countriesOf(item).includes(filmIndustries[industry]))&&
         (!platform||item.provider===platform)&&(!year||item.year===year)&&(!query||item.title.toLowerCase().includes(query)));
-      if(grid.contains(inlinePreview?.card))endPreview();
+      if(grid.contains(inlinePreview?.card)||grid.contains(hoverFilm?.card))endPreview();
       grid.innerHTML=selected.map(freeMovieCard).join('');
       grid.scrollLeft=0;
       empty.hidden=Boolean(selected.length);
@@ -1923,22 +1943,80 @@ document.addEventListener('click',event=>{
   const button=event.target.closest('[data-action]');
   if(button && Object.hasOwn(actions,button.dataset.action)) actions[button.dataset.action](button.dataset.value,button);
 });
+async function startFullFilmHover(card){
+  if(!state.user||hoverFilm?.card===card)return;
+  endPreview({resumeHero:false});
+  const controller=new AbortController();
+  const request={card,controller};
+  hoverFilm=request;
+  const status=card.querySelector('.preview-state');
+  status.textContent='Loading full film…';
+  heroCommand('pauseVideo');
+  scheduleHero();
+  try{
+    const args=new URLSearchParams({kind:'title',id:card.dataset.title,country:state.country});
+    const response=await fetch('/api/playback?'+args,{signal:controller.signal});
+    if(!response.ok)throw new Error('Full film unavailable');
+    const {stream}=await response.json();
+    if(hoverFilm!==request||!card.isConnected||!card.matches(':hover')||dialog.open)return;
+    const loaded=()=>{
+      if(hoverFilm!==request)return;
+      card.classList.add('preview-visible');
+      status.textContent='Full film · muted';
+    };
+    const failed=()=>{if(hoverFilm===request){endPreview();status.textContent='Select Watch Now to try again.';}};
+    card.classList.add('preview-active');
+    const media=card.querySelector('.card-video');
+    if(stream.type==='youtube'){
+      const iframe=document.createElement('iframe');
+      request.player=iframe;
+      iframe.title='Full film, muted';
+      iframe.tabIndex=-1;
+      iframe.allow='autoplay; encrypted-media';
+      iframe.src=playerOrigin+'/embed/'+stream.id+'?'+new URLSearchParams({autoplay:'1',mute:'1',playsinline:'1',controls:'0',enablejsapi:'1',origin:location.origin});
+      iframe.addEventListener('load',()=>iframe.contentWindow?.postMessage(JSON.stringify({event:'listening',id:'hover-full-film'}),playerOrigin),{once:true});
+      request.loaded=loaded;
+      request.failed=failed;
+      media.append(iframe);
+    }else{
+      const video=document.createElement('video');
+      request.player=video;
+      video.muted=true;
+      video.playsInline=true;
+      video.addEventListener('playing',loaded,{once:true});
+      video.addEventListener('error',failed,{once:true});
+      media.append(video);
+      if(stream.type==='hls'&&!video.canPlayType('application/vnd.apple.mpegurl')){
+        const {default:Hls}=await import('/hls.mjs');
+        if(hoverFilm!==request)return;
+        if(!Hls.isSupported())throw new Error('Unsupported playback');
+        request.hls=new Hls();
+        request.hls.on(Hls.Events.ERROR,(_,error)=>{if(error.fatal)failed();});
+        request.hls.loadSource(stream.url);
+        request.hls.attachMedia(video);
+      }else video.src=stream.url;
+      void video.play().catch(failed);
+    }
+  }catch{
+    if(hoverFilm===request){endPreview();status.textContent='Select Watch Now to try again.';}
+  }
+}
 let hoverTimer;
 document.addEventListener('pointerover',event=>{
-  const card=event.target.closest('[data-preview-id]');
+  const card=event.target.closest('[data-preview-id],[data-full-film-hover]');
   if(!card || card.contains(event.relatedTarget) || event.pointerType!=='mouse' || reducedMotion.matches || (dialog.open&&!dialog.contains(card))) return;
   clearTimeout(hoverTimer);
-  hoverTimer=setTimeout(()=>{if(card.isConnected&&card.matches(':hover')&&(!dialog.open||dialog.contains(card)))void requestPreview(card,{hover:true});},350);
+  hoverTimer=setTimeout(()=>{if(card.isConnected&&card.matches(':hover')&&(!dialog.open||dialog.contains(card)))void (card.hasAttribute('data-full-film-hover')?startFullFilmHover(card):requestPreview(card,{hover:true}));},350);
 });
 document.addEventListener('pointerout',event=>{
-  const card=event.target.closest('[data-preview-id]');
+  const card=event.target.closest('[data-preview-id],[data-full-film-hover]');
   if(!card || card.contains(event.relatedTarget) || event.pointerType!=='mouse') return;
   clearTimeout(hoverTimer);
-  if(inlinePreview?.card===card||previewLookup?.card===card)endPreview();
+  if(inlinePreview?.card===card||previewLookup?.card===card||hoverFilm?.card===card)endPreview();
   else card.querySelector('.preview-state').textContent='';
 });
 document.addEventListener('focusout',event=>{
-  const card=event.target.closest('[data-preview-id]');
+  const card=event.target.closest('[data-preview-id],[data-full-film-hover]');
   if(card && !card.contains(event.relatedTarget) && !card.matches(':hover') && inlinePreview?.card===card) endPreview();
 });
 dialog.addEventListener('cancel',event=>{
