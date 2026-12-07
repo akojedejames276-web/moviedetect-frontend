@@ -402,7 +402,7 @@ function expandHero() {
   scheduleHero();
   dialog.classList.add('hero-expanded');
   show('<iframe class="expanded-player" title="'+title.title+' trailer" src="'+escape(playerUrl(title,true))+'" allow="autoplay; encrypted-media; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>'+
-    '<div class="expanded-actions"><a href="https://www.youtube.com/watch?v='+title.trailer+'" target="_blank" rel="noopener">Open on YouTube</a><button type="button" class="button" data-action="close">'+icon('minimize')+' Minimize</button></div>');
+    '<div class="expanded-actions"><button type="button" class="button" data-action="close">'+icon('minimize')+' Minimize</button></div>');
   modal.querySelector('.close')?.remove();
   modal.querySelector('[data-action="close"]').focus();
 }
@@ -699,18 +699,14 @@ function homeEvents(){
 const freeMoviesByRegion=new Map();
 function freeMovieSection(full=false,source=null){
   const youtube=source==='youtube';
-  const external=source==='providers';
   const label=full?'h1':'h2';
   const market=new Intl.DisplayNames(state.language,{type:'region'}).of(state.country)||state.country;
-  const trial=capabilities.playbackTrial;
-  const scope=youtube?'youtube':trial?'trial':external?'all':'in-app';
+  const scope=youtube?'youtube':'in-app';
   const nav=youtube?'<a data-nav href="/watch?free=1">All free movies</a>':
     '<a data-nav href="/watch?free=1&amp;source=youtube">Free on YouTube</a>';
-  const providers=full&&!trial&&!youtube?'<a data-nav href="/watch?free=1'+(external?'':'&amp;source=providers')+'">'+
-    (external?'Watch in MovieDetect':'Browse free provider listings')+'</a>':'';
   return '<section class="section free-movies'+(full?'':' home-shelf')+'"><div class="section-head"><div><'+label+'>'+
-    (youtube?'Free Movies on YouTube':external?'Free on other services':'Watch Free')+'</'+label+'><p>'+escape(market)+'</p></div>'+
-    '<div class="shelf-actions">'+nav+providers+
+    (youtube?'Free Movies on YouTube':'Watch Free')+'</'+label+'><p>'+escape(market)+'</p></div>'+
+    '<div class="shelf-actions">'+nav+
     (full?'<button type="button" class="button outline" data-action="settings">Change viewing region</button>':
       '<a data-nav href="/watch?free=1">View all '+icon('arrow')+'</a>')+'</div></div>'+
     '<div data-free-movies="'+(full?'grid':'shelf')+'" data-free-scope="'+scope+'"><p role="status">Checking free viewing options…</p></div></section>';
@@ -724,22 +720,14 @@ function requirePlaybackAccount(resume){
     '<a class="button outline" href="/signin?redirect=watch" data-nav>Sign in</a></div>');
   return false;
 }
-function freeProviderAttributes(url){
-  return state.user?' href="'+escape(url)+'" target="_blank" rel="noopener"':
-    ' href="/signin?redirect=watch" data-free-provider="'+escape(url)+'"';
-}
 function freeMovieCard(item,youtube=false){
   const known=item.id&&titleById(item.id);
   const art=item.poster||(known?poster(known):artwork('catalog-placeholder'));
-  const label='Watch '+item.title+(item.kind==='external'?' on '+item.provider:'');
-  const props=item.kind==='in-app'?' data-action="stream-title" data-value="'+escape(item.id)+'"':freeProviderAttributes(item.url);
-  const control=(className,content)=>item.kind==='in-app'?
-    '<button type="button" class="'+className+'"'+props+' aria-label="'+escape(label)+'">'+content+'</button>':
-    '<a class="'+className+'"'+props+' aria-label="'+escape(label)+'">'+content+'</a>';
-  if(youtube&&item.youtubeUrl){
-    const link='<a class="card-play" href="'+escape(item.youtubeUrl)+'" target="_blank" rel="noopener" aria-label="Watch '+
-      escape(item.title)+' on YouTube">'+icon('play')+'<span>Watch on YouTube</span></a>';
-    return posterCard(item,art,control('card-open',''),'<div class="card-controls youtube-card-controls">'+link+'</div>');
+  const props=' data-action="stream-title" data-value="'+escape(item.id)+'" aria-label="'+escape('Watch '+item.title)+'"';
+  const control=(className,content)=>'<button type="button" class="'+className+'"'+props+'>'+content+'</button>';
+  if(youtube){
+    return posterCard(item,art,control('card-open',''),'<div class="card-controls youtube-card-controls">'+
+      control('card-play',icon('play')+'<span>Watch Now</span>')+'</div>');
   }
   const entry={...item,trailer:item.trailer||known?.trailer,lookupPreviewId:known?.id};
   return posterCard(entry,art,control('card-open',''),'<div class="card-controls">'+
@@ -1230,9 +1218,8 @@ function detail(id,{fromResults=false,scroll=0,focus=''}={}) {
   const viewing=archive?'Free viewing is listed with an external provider.':canPlay?'Playback is available to eligible viewers in MovieDetect.':title.sample?'This open film preview is available in MovieDetect.':title.trailer?'No verified watch provider is available yet. You can watch the trailer.':'No verified viewing option is available for this title.';
   const resume=resumePosition(id);
   const action=canPlay?'<button type="button" class="button" data-action="detail-stream" data-value="'+id+'">'+icon('play')+' '+(resume?'Resume':title.openFilm?'Watch full film free':'Watch now')+'</button>':
-    archive?'<a class="button"'+freeProviderAttributes(archive.url)+'>'+icon('play')+' Watch on '+escape(archive.name)+'</a>':
     title.sample?'<button type="button" class="button" data-action="detail-sample" data-value="'+id+'">'+icon('play')+' '+(resume?'Resume sample':t('Watch the sample'))+'</button>':
-    (capabilities.watchProviders||capabilities.finderReady?'<button type="button" class="button" data-action="detail-stream" data-value="'+id+'">'+icon('play')+' Watch Now</button>':
+    (capabilities.watchProviders||capabilities.finderReady||archive?'<button type="button" class="button" data-action="detail-stream" data-value="'+id+'">'+icon('play')+' Watch Now</button>':
       official?'<button type="button" class="button" data-action="official-watch">Find where to watch</button>':'')+
     (title.trailer?'<button type="button" class="button outline" data-action="inline-trailer" data-value="'+id+'">'+icon('play')+' Play Trailer</button>':'');
   const bannerTrailer=title.trailer?'<button type="button" aria-label="Play trailer for '+escape(title.title)+'" class="banner-trailer-play" data-action="inline-trailer" data-value="'+id+'">'+icon('play')+'</button>':'';
@@ -1250,10 +1237,9 @@ function detail(id,{fromResults=false,scroll=0,focus=''}={}) {
     '<div class="detail-actions">'+action+watchlistButton(id)+'<button type="button" class="button outline" data-action="notify-title" data-value="'+id+'">Notify Me</button>'+'<button type="button" class="button outline" data-action="title-feedback" data-value="'+id+'">'+icon('message')+' Feedback</button>'+shareMenu(title)+'</div>'+
     (releaseDate(title)?'<p>Scheduled '+releaseDateLabel(releaseDate(title))+
       (title.releaseSource?' · <a class="inline-link" href="'+escape(title.releaseSource)+'" target="_blank" rel="noopener">Release source</a>':'')+'</p>':'')+
-    (title.trailer?'<p class="detail-trailer-link" hidden><a class="inline-link" href="https://www.youtube.com/watch?v='+title.trailer+'" target="_blank" rel="noopener">Open trailer on YouTube</a></p>':'')+
     '</div><aside><details class="watch-options-dropdown"><summary>Legal Watch Options</summary><div class="watch-options-scroll" role="region" aria-label="Provider listings" tabindex="0"><p class="watch-note">'+viewing+'</p>'+
-    (archive?'<a class="watch-provider"'+freeProviderAttributes(archive.url)+'><span>'+escape(archive.name)+'<small>Free · US listing</small></span>'+icon('arrow')+'</a>':'')+
-    (official?'<a class="watch-provider" href="'+escape(official.url)+'" target="_blank" rel="noopener"><span>'+escape(official.name)+'<small>Official provider · subscription may apply</small></span>'+icon('arrow')+'</a>':'')+
+    (archive?'<div class="watch-provider"><span>'+escape(archive.name)+'<small>Free · US listing</small></span></div>':'')+
+    (official?'<div class="watch-provider"><span>'+escape(official.name)+'<small>Official provider · subscription may apply</small></span></div>':'')+
     (title.attribution?'<p>'+escape(title.attribution)+' <a class="inline-link" href="'+escape(title.licenseSource||'https://peach.blender.org/about/')+'" target="_blank" rel="noopener">License</a></p>':'')+
     '<div class="regional-providers" data-watch-id="'+id+'"></div></div></details><section><h3>Ratings &amp; Reviews</h3>'+rating+'</section></aside></div>'+(similar.length?'<section class="detail-similar"><h3>Similar titles</h3>'+cards(similar)+'</section>':'')+
     '<div class="detail-rails"><div data-title-recommendations>'+recommendationsRail(picks)+'</div>'+shelf('Trending Now',trending,null)+'</div></article>','detail');
@@ -1268,12 +1254,7 @@ function detail(id,{fromResults=false,scroll=0,focus=''}={}) {
     const load=()=>{
       if(loaded)return;
       loaded=true;
-      void loadWatchOptions(id,providers,state.country,offer=>{
-        if(!primary?.isConnected)return;
-        primary.outerHTML='<a class="button"'+freeProviderAttributes(offer.url)+'>'+icon('play')+
-          ' Watch free on '+escape(offer.name)+'</a>';
-        options.querySelector('.watch-note').textContent='A free full-film option is available on '+offer.name+'.';
-      });
+      void loadWatchOptions(id,providers,state.country);
     };
     if(primary&&title.type!=='tv')load();
     else options.addEventListener('toggle',()=>{if(options.open)load();});
@@ -1288,7 +1269,6 @@ function playInlineTrailer(id){
   if(!media.querySelector('iframe')){
     media.innerHTML='<iframe tabindex="0" title="'+escape(title.title)+' trailer" src="'+escape(url.href)+'" allow="autoplay; fullscreen; encrypted-media" allowfullscreen></iframe>';
   }else media.querySelector('iframe').focus({preventScroll:true});
-  modal.querySelector('.detail-trailer-link').hidden=false;
   dialog.scrollTop=0;
 }
 function detailPlayback(id,kind,button){
@@ -1314,10 +1294,6 @@ function openSharedTitle(){
 function providerLogo(url){
   return url?'<img class="watch-provider-logo" src="'+escape(url)+'" alt="" width="36" height="36" loading="lazy" referrerpolicy="no-referrer">':'';
 }
-function providerAttributes(provider){
-  return ['Free','With ads'].includes(provider.method)?freeProviderAttributes(provider.url):
-    ' href="'+escape(provider.url)+'" target="_blank" rel="noopener"';
-}
 function resultProviderGroups(data,sources,market){
   const groups=new Map();
   for(const [method,names] of data.groups||[]){
@@ -1332,12 +1308,12 @@ function resultProviderGroups(data,sources,market){
   return '<div class="result-provider-scroll" role="region" aria-label="Regional providers" tabindex="0">'+
     [...groups].map(([method,providers])=>'<section><h5>'+escape(method)+'</h5><ul>'+[...providers.values()].map(provider=>{
       const label=providerLogo(provider.logo)+'<span>'+escape(provider.name)+'</span>';
-      return '<li>'+(provider.url?'<a'+providerAttributes(provider)+'>'+label+'</a>':'<div>'+label+'</div>')+'</li>';
+      return '<li><div>'+label+'</div></li>';
     }).join('')+'</ul></section>').join('')+'</div><p class="provider-credit">Listings for '+escape(market)+
     (data.groups?.length?' · JustWatch via TMDB':'')+(sources.length?' · Watchmode':'')+'</p>';
 }
 const watchRequest=new WeakMap();
-async function loadWatchOptions(id,element=modal.querySelector('.regional-providers'),country=state.country,onFreeOffer){
+async function loadWatchOptions(id,element=modal.querySelector('.regional-providers'),country=state.country){
   if(!element)return;
   const request={};
   watchRequest.set(element,request);
@@ -1349,17 +1325,15 @@ async function loadWatchOptions(id,element=modal.querySelector('.regional-provid
     const market=new Intl.DisplayNames(state.language,{type:'region'}).of(country);
     if(!data.available){element.textContent='No official provider listing for '+market+' in this catalog.';return;}
     const sources=data.sources||[];
-    const free=sources.find(source=>['Free','With ads'].includes(source.method));
-    if(free)onFreeOffer?.(free);
     if(element.closest('.result-watch')){element.innerHTML=resultProviderGroups(data,sources,market);return;}
     const direct=sources.length?'<ul class="direct-watch-providers">'+sources.map(source=>
-      '<li><a class="watch-provider"'+providerAttributes(source)+'>'+providerLogo(source.logo)+'<span>'+
-        escape(source.name)+'<small>'+escape(source.method)+'</small></span>'+icon('arrow')+'</a></li>').join('')+
+      '<li><div class="watch-provider">'+providerLogo(source.logo)+'<span>'+
+        escape(source.name)+'<small>'+escape(source.method)+'</small></span></div></li>').join('')+
       '</ul><small>Direct links provided by <a class="inline-link" href="https://www.watchmode.com/" target="_blank" rel="noopener">Watchmode</a>.</small>':'';
     const regional=data.tmdbLink||(data.groups?.length?data.link:null);
     const fallback=regional?'<ul>'+data.groups.map(([label,items])=>'<li><strong>'+escape(label)+'</strong><div class="provider-logo-list">'+items.map(name=>
       '<span>'+providerLogo(data.logos?.[name])+escape(name)+'</span>').join('')+'</div></li>').join('')+'</ul>'+
-      '<a href="'+escape(regional)+'" target="_blank" rel="noopener" class="inline-link">Viewing options in '+escape(market)+'</a><small>Availability data provided by JustWatch via TMDB.</small>':'';
+      '<small>Availability data provided by JustWatch via TMDB.</small>':'';
     element.innerHTML=direct+fallback;
   }catch{if(isCurrent())element.textContent='Regional providers are temporarily unavailable.';}
 }
@@ -1397,10 +1371,7 @@ async function openStream(kind,id) {
       return;
     }
     if(response.status===404){
-      const offers=(data.offers||[]).map(offer=>'<a class="button outline"'+freeProviderAttributes(offer.url)+'>'+
-        'Watch on '+escape(offer.name)+'</a>').join('');
-      const directory=data.directory?'<a class="button outline"'+freeProviderAttributes(data.directory)+'>See regional free listings</a>':'';
-      show('<h2>'+escape(title)+'</h2><p role="status">'+escape(data.error)+'</p><div class="detail-actions">'+offers+directory+'</div>');
+      show('<h2>'+escape(title)+'</h2><p role="status">'+escape(data.error)+'</p>');
       return;
     }
     if(!response.ok)throw new Error(data.error);
@@ -1412,12 +1383,11 @@ async function openStream(kind,id) {
       const credit=film?.attribution&&film.licenseSource?'<p>'+escape(film.attribution)+' · <a class="inline-link" href="'+
         escape(film.licenseSource)+'" target="_blank" rel="noopener">License and film credits</a></p>':'';
       show('<h2>'+escape(title)+'</h2><iframe class="trailer full-player" title="'+escape(title)+'" src="'+escape(embed)+
-        '" allow="autoplay; encrypted-media; fullscreen" allowfullscreen></iframe><a class="inline-link" href="https://www.youtube.com/watch?v='+
-        source.id+'" target="_blank" rel="noopener">Open on YouTube</a>'+credit,'stream');
+        '" allow="autoplay; encrypted-media; fullscreen" allowfullscreen></iframe>'+credit,'stream');
       return;
     }
     if(source.type==='provider'){
-      show('<h2>'+escape(title)+'</h2><a class="button" href="'+escape(source.url)+'" target="_blank" rel="noopener">Open official provider</a>');
+      show('<h2>'+escape(title)+'</h2><p role="status">No verified in-app stream is available.</p>');
       return;
     }
     const film=kind==='title'?titleById(id):null;
@@ -1593,8 +1563,7 @@ async function sendAssistantMessage(clue,form){
 }
 function trailer(id) {
  const title=titleById(id);
- const url='https://www.youtube.com/watch?v='+title.trailer;
- show('<h2>'+title.title+' trailer</h2><iframe class="trailer" title="'+title.title+' trailer" src="https://www.youtube-nocookie.com/embed/'+title.trailer+'" allow="fullscreen; encrypted-media" allowfullscreen></iframe><a class="inline-link" href="'+url+'" target="_blank" rel="noopener">Open on YouTube</a>');
+ show('<h2>'+title.title+' trailer</h2><iframe class="trailer" title="'+title.title+' trailer" src="https://www.youtube-nocookie.com/embed/'+title.trailer+'" allow="fullscreen; encrypted-media" allowfullscreen></iframe>');
 }
 async function post(path,payload={}) {
  const response=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
@@ -1809,13 +1778,6 @@ const actions = {
   upfront:value=>checkout(+value,false,activeQuote?.term||3),split:value=>checkout(+value,true,activeQuote?.term||3),
 };
 document.addEventListener('click',event=>{
-  const provider=event.target.closest('[data-free-provider]');
-  if(provider){
-    event.preventDefault();
-    const url=provider.dataset.freeProvider;
-    if(requirePlaybackAccount(()=>location.assign(url)))location.assign(url);
-    return;
-  }
   const nav=event.target.closest('[data-nav]');
   if(nav && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.button===0){event.preventDefault(); if(dialog.open)dialog.close(); navigate(nav.getAttribute('href'));openSharedTitle();return;}
   const button=event.target.closest('[data-action]');
