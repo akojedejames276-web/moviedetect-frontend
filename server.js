@@ -1,3 +1,4 @@
+import { createHash,timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
@@ -12,6 +13,14 @@ const pages = ['/', '/detect','/watch','/live','/library','/plans','/movies','/t
 const backend=new URL(process.env.BACKEND_URL||'http://127.0.0.1:4100');
 const publicOrigin=new URL(process.env.PUBLIC_ORIGIN||process.env.RENDER_EXTERNAL_URL||'http://localhost:3000');
 if(!['http:','https:'].includes(backend.protocol)||backend.username||backend.password)throw new Error('BACKEND_URL must be an HTTP or HTTPS origin.');
+
+const qaPassword=process.env.MOVIEDETECT_QA_PASSWORD;
+const researchQA=process.env.MOVIEDETECT_RESEARCH_QA==='1';
+if(researchQA&&(!qaPassword||qaPassword.length<16||!process.env.MOVIEDETECT_PROXY_TOKEN)){
+  throw new Error('Research QA requires MOVIEDETECT_QA_PASSWORD (16+ characters) and MOVIEDETECT_PROXY_TOKEN.');
+}
+const digest=value=>createHash('sha256').update(value).digest();
+const qaAuthorization=researchQA?digest('Basic '+Buffer.from('tester:'+qaPassword).toString('base64')):null;
 
 const json=(res,status,data)=>{
   res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});
@@ -44,6 +53,7 @@ async function proxy(req,res,url){
       const value=response.headers.get(key);
       if(value!==null)res.setHeader(key,value);
     }
+    if(qaAuthorization)res.setHeader('Cache-Control','no-store');
     const cookies=response.headers.getSetCookie();
     if(cookies.length)res.setHeader('Set-Cookie',cookies);
     res.writeHead(response.status);
@@ -61,6 +71,14 @@ createServer(async(req,res)=>{
     if(path==='/healthz'){
       const upstream=await fetch(new URL('/api/health',backend),{signal:AbortSignal.timeout(4000)}).catch(()=>null);
       return json(res,upstream?.ok?200:503,{ok:Boolean(upstream?.ok)});
+    }
+    if(qaAuthorization&&!timingSafeEqual(qaAuthorization,digest(req.headers.authorization||''))){
+      res.writeHead(401,{'WWW-Authenticate':'Basic realm="MovieDetect Research QA"','Cache-Control':'no-store'});
+      return res.end('MovieDetect research access required.');
+    }
+    if(qaAuthorization){
+      res.setHeader('X-Robots-Tag','noindex, nofollow');
+      res.setHeader('Cache-Control','no-store');
     }
     if(path.startsWith('/api/'))return await proxy(req,res,url);
     if (!['GET','HEAD'].includes(req.method)) return json(res,404,{error:'Not found'});

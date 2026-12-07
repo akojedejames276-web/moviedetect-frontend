@@ -751,3 +751,9 @@ body:has(#dialog[open]){overflow:hidden}
 .event-preview-controls{display:flex;flex-wrap:wrap;gap:6px}
 .rail-card .card-controls{max-width:calc(100% - 24px);flex-wrap:wrap}
 .event-preview-controls .icon-button{width:30px;height:30px;min-height:30px}
+
+.playback-search{display:grid;justify-items:center;gap:12px;padding:28px 12px 18px;text-align:center}
+.playback-search p{margin:0}
+.playback-search img{animation:playback-search-pulse 1.3s ease-in-out infinite alternate}
+@keyframes playback-search-pulse{to{transform:scale(1.12);opacity:.56}}
+@media(prefers-reduced-motion:reduce){.playback-search img{animation:none}}

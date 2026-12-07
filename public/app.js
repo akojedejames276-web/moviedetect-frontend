@@ -1341,7 +1341,8 @@ async function openStream(kind,id) {
   if(kind==='title'&&!requirePlaybackAccount(()=>openStream(kind,id)))return;
   const title=kind==='title'?titleById(id)?.title:events.find(event=>event.id===id)?.title;
   if(!title)return;
-  show('<h2>'+escape(title)+'</h2><p>Checking playback access…</p>');
+  show('<h2>'+escape(title)+'</h2><div class="playback-search" role="status">'+
+    '<img src="/icon.svg" alt="" width="52" height="52"><p>Finding a playback source…</p></div>');
   let slot=modal.firstElementChild;
   try {
     const response=await fetch('/api/playback?'+new URLSearchParams({kind,id}));
@@ -1419,7 +1420,9 @@ async function openStream(kind,id) {
     }else video.src=source.url;
   }catch(error){
     if(!dialog.open||modal.firstElementChild!==slot)return;
-    show('<h2>'+escape(title)+'</h2><p role="status">'+escape(error.message||'Playback unavailable.')+'</p>');
+    show('<h2>'+escape(title)+'</h2><p role="status">'+escape(error.message||'Playback unavailable.')+'</p>'+
+      '<button type="button" class="button" data-action="'+(kind==='title'?'stream-title':'stream-event')+
+      '" data-value="'+escape(id)+'">Try again</button>');
   }
 }
 let quoteVersion = 0;
@@ -2017,6 +2020,6 @@ window.addEventListener('online',()=>{
 });
 window.addEventListener('pagehide',()=>{tracking?.flush();void syncProgress(state.user?.id);});
 setInterval(()=>{if(!document.hidden){void refreshLiveEvents();void syncProgress(state.user?.id);}},60000);
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(()=>{});
+if (!capabilities.researchQA&&'serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(()=>{});
 
 window.addEventListener('moviedetect-install-change',renderChrome);
