@@ -867,3 +867,10 @@ body:has(#dialog[open]){overflow:hidden}
 .title-metadata>div{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:9px;border-top:1px solid var(--line);padding-top:8px;overflow-wrap:anywhere}
 .title-metadata dt{color:var(--muted)}
 .title-metadata dd{margin:0}
+
+.tv-schedule{margin:12px 0;border:1px solid var(--line);border-radius:10px;padding:10px 14px;background:var(--panel)}
+.tv-schedule summary{cursor:pointer;font-weight:650}
+.tv-schedule h4,.tv-schedule p{margin:10px 0 5px}
+.tv-schedule ul{list-style:none;margin:0 0 10px;padding:0}
+.tv-schedule li{padding:6px 0;border-bottom:1px solid var(--line)}
+.tv-schedule li small{display:block;color:var(--muted)}

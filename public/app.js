@@ -1436,7 +1436,7 @@ function detail(id,{fromResults=false,scroll=0,focus=''}={}) {
     '<section><h3>Overview</h3><p>'+escape(title.description)+'</p></section>'+(title.cast?'<section><h3>Cast &amp; Crew</h3><p>'+escape(title.cast)+'</p></section>':'')+
     '<div class="detail-actions">'+action+watchlistButton(id)+'<button type="button" class="button outline" data-action="notify-title" data-value="'+id+'">Notify Me</button>'+'<button type="button" class="button outline" data-action="title-feedback" data-value="'+id+'">'+icon('message')+' Feedback</button>'+shareMenu(title)+'</div>'+
     '<p class="title-playback-status" role="status"><img src="/icon.svg" alt="" width="20" height="20"> Checking playback sources…</p>'+
-    episodePicker+(releaseDate(title)?'<p>Scheduled '+releaseDateLabel(releaseDate(title))+
+    episodePicker+(title.type==='tv'?'<details class="tv-schedule"><summary>Episode schedule</summary><div data-tv-schedule></div></details>':'')+(releaseDate(title)?'<p>Scheduled '+releaseDateLabel(releaseDate(title))+
       (title.releaseSource?' · <a class="inline-link" href="'+escape(title.releaseSource)+'" target="_blank" rel="noopener">Release source</a>':'')+'</p>':'')+
     '</div><aside><details class="watch-options-dropdown"><summary>Legal Watch Options</summary><div class="watch-options-scroll" role="region" aria-label="Provider listings" tabindex="0"><p class="watch-note">'+viewing+'</p>'+
     (archive?'<div class="watch-provider"><span>'+escape(archive.name)+'<small>Free · US listing</small></span></div>':'')+
@@ -1454,6 +1454,26 @@ function detail(id,{fromResults=false,scroll=0,focus=''}={}) {
     finding.textContent=messages[status]||messages.retry;
   });
   loadTitleRecommendations(id);
+  const schedulePanel=modal.querySelector('.tv-schedule');
+  schedulePanel?.addEventListener('toggle',async()=>{
+    const output=schedulePanel.querySelector('[data-tv-schedule]');
+    if(!schedulePanel.open||output.dataset.loaded)return;
+    output.dataset.loaded='true';
+    output.textContent='Checking episode dates…';
+    try{
+      const {schedule}=await getJson('/api/episode-schedule?'+new URLSearchParams({id}));
+      if(!schedule){output.textContent='No episode schedule is available for this show.';return;}
+      const rows=(heading,episodes)=>episodes.length?'<h4>'+heading+'</h4><ul>'+episodes.map(item=>
+        '<li><strong>S'+item.season+' E'+item.number+' · '+escape(item.name||'Episode')+'</strong><small>'+
+        escape(item.airTime?formatDate(item.airTime):item.airDate?releaseDateLabel(item.airDate):'Date unannounced')+'</small></li>').join('')+'</ul>':'';
+      output.innerHTML=(schedule.status?'<p>'+escape(schedule.status)+'</p>':'')+
+        (rows('Upcoming',schedule.upcoming)||'<p>No announced upcoming episodes.</p>')+rows('Recently aired',schedule.recent)+
+        '<small>Schedule data via <a class="inline-link" href="'+escape(schedule.url)+'" target="_blank" rel="noopener">TVmaze</a> · <a class="inline-link" href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a></small>';
+    }catch{
+      delete output.dataset.loaded;
+      output.textContent='Episode schedules are temporarily unavailable.';
+    }
+  });
   const metadataPanel=modal.querySelector('[data-omdb]');
   if(capabilities.omdb&&metadataPanel)void getJson('/api/title-metadata?'+new URLSearchParams({id})).then(({metadata})=>{
     if(!metadata||!metadataPanel.isConnected)return;
