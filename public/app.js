@@ -432,7 +432,7 @@ function expandHero() {
   modal.querySelector('[data-action="close"]').focus();
 }
 function poster(title) { return title.posterUrl||artwork(title.poster || title.id); }
-function cards(items,{featured=false,upcoming=false}={}) {
+function cards(items,{featured=false,upcoming=false,editorial=false}={}) {
   return '<div class="poster-grid">'+items.map(title=>{
     const saved=state.user?.saved.includes(title.id);
     const notify=upcoming?'<button type="button" class="button outline release-card-action" data-action="notify-title" data-value="'+title.id+'" aria-label="Notify Me about '+escape(title.title)+'">Notify Me</button>':'';
@@ -440,9 +440,11 @@ function cards(items,{featured=false,upcoming=false}={}) {
       '<button type="button" class="icon-button" data-action="card-save" data-value="'+title.id+'" aria-label="'+(saved?'Remove ':'Add ')+title.title+(saved?' from watchlist':' to watchlist')+'">'+icon(saved?'check':'plus')+'</button></div>';
     const date=upcoming?releaseDateLabel(releaseDate(title)):title.year;
     const label='Details for '+title.title;
-    return posterCard({...title,lookupPreviewId:title.id},poster(title),
+    const card=posterCard({...title,lookupPreviewId:title.id},poster(title),
       '<button type="button" class="card-open" data-action="title" data-value="'+title.id+'" aria-label="'+escape(label)+'"></button>',
       tools,date,featured);
+    return editorial?'<div class="coming-soon-item">'+card+
+      (title.description?'<p>'+escape(title.description)+'</p>':'')+'</div>':card;
   }).join('')+'</div>';
 }
 const validPreview=id=>typeof id==='string'&&/^[A-Za-z0-9_-]{11}$/.test(id);
@@ -465,10 +467,12 @@ function updatePreview() {
   const {card,playing,muted,loaded,failed}=inlinePreview;
   card.classList.toggle('preview-visible',loaded && playing && !failed);
   const toggle=card.querySelector('[data-action="card-preview"]');
-  toggle.innerHTML=icon(playing?'pause':'play')+'<span>'+(playing?'Pause':'Play')+'</span>';
+  if(toggle)toggle.innerHTML=icon(playing?'pause':'play')+'<span>'+(playing?'Pause':'Play')+'</span>';
   const sound=card.querySelector('.card-mute');
-  sound.innerHTML=icon(muted?'mute':'volume');
-  sound.setAttribute('aria-label',muted?'Unmute preview':'Mute preview');
+  if(sound){
+    sound.innerHTML=icon(muted?'mute':'volume');
+    sound.setAttribute('aria-label',muted?'Unmute preview':'Mute preview');
+  }
   card.querySelector('.preview-state').textContent=failed?'Preview unavailable':playing?(loaded?'Preview playing':'Loading preview…'):'Preview paused';
 }
 function receivePreviewEvent(payload) {
@@ -494,7 +498,8 @@ function endPreview({resumeHero=true}={}) {
   inlinePreview=null;
   player.remove();
   card.classList.remove('preview-active','preview-visible');
-  card.querySelector('[data-action="card-preview"]').innerHTML=icon('play')+'<span>Play preview</span>';
+  const toggle=card.querySelector('[data-action="card-preview"]');
+  if(toggle)toggle.innerHTML=icon('play')+'<span>Play preview</span>';
   card.querySelector('.preview-state').textContent='';
   if(resumeHero && heroPlayback.playing && !dialog.open && !document.hidden) heroCommand('playVideo');
   scheduleHero();
@@ -727,11 +732,7 @@ function homeMovieShelf(label,items,note){
 function comingSoonShelf(items){
   return '<section class="section home-shelf coming-soon-editorial" id="coming-soon"><div class="section-head"><div><h2>Coming Soon</h2>'+
     '<p class="subtle">Scheduled in the next three months</p></div>'+(items.length>1?railButtons():'')+'</div>'+
-    (items.length?'<div class="poster-grid">'+items.map(movie=>
-      '<article class="coming-soon-item"><button data-action="title" data-value="'+escape(movie.id)+'" type="button">'+
-      '<img src="'+escape(poster(movie))+'" alt="" loading="lazy"><strong>'+escape(movie.title)+'</strong></button>'+
-      '<small>'+escape(releaseDateLabel(movie.releaseDate))+(movie.rating?' · '+escape(movie.rating)+'/10':' · Rating pending')+'</small>'+
-      (movie.description?'<p>'+escape(movie.description)+'</p>':'')+'</article>').join('')+'</div>':
+    (items.length?cards(items,{featured:true,upcoming:true,editorial:true}):
       '<p class="empty">No upcoming releases are currently listed.</p>')+'</section>';
 }
 function homeFeatures() {
@@ -780,19 +781,14 @@ function requirePlaybackAccount(resume){
     '<a class="button outline" href="/signin?redirect=watch" data-nav>Sign in</a></div>');
   return false;
 }
-function freeMovieCard(item,youtube=false){
-  const known=item.id&&titleById(item.id);
+function freeMovieCard(item){
+  const known=titleById(item.id);
   const art=item.poster||(known?poster(known):artwork('catalog-placeholder'));
-  const props=' data-action="stream-title" data-value="'+escape(item.id)+'" aria-label="'+escape('Watch '+item.title)+'"';
-  const control=(className,content)=>'<button type="button" class="'+className+'"'+props+'>'+content+'</button>';
-  if(youtube){
-    const trailer=item.trailer||known?.trailer;
-    return posterCard({...item,trailer},art,control('card-open',''),'<div class="card-controls youtube-card-controls">'+
-      (validPreview(trailer)?previewControls(trailer):control('card-play',icon('play')+'<span>Watch Now</span>'))+'</div>');
-  }
+  const action=' data-action="stream-title" data-value="'+escape(item.id)+'" aria-label="'+escape('Watch '+item.title)+'"';
   const entry={...item,trailer:item.trailer||known?.trailer,lookupPreviewId:known?.id};
-  return posterCard(entry,art,control('card-open',''),'<div class="card-controls">'+
-    (validPreview(entry.trailer)||entry.lookupPreviewId?previewControls(entry.trailer,entry.lookupPreviewId):control('card-play',icon('play')+'<span>Watch Now</span>'))+'</div>');
+  return posterCard(entry,art,'<button type="button" class="card-open"'+action+'></button>',
+    '<div class="card-controls youtube-card-controls"><button type="button" class="card-play"'+action+'>'+
+    icon('play')+'<span>Watch Now</span></button></div>');
 }
 function freeMoviesPage(country,page=1,scope='all'){
   const key=country+':'+scope+':'+page;
@@ -842,16 +838,23 @@ function loadFreeMovies(){
 const filmIndustries={Hollywood:'US',Nollywood:'NG',Bollywood:'IN'};
 function loadFreeMovieSection(section){
   const scope=section.dataset.freeScope;
-  void freeMoviesPage(state.country,1,scope).then(data=>{
+  const request=scope==='youtube'?
+    Promise.all([freeMoviesPage(state.country,1,'youtube'),freeMoviesPage(state.country,1,'in-app')]).then(([youtube,all])=>({
+      movies:[...youtube.movies,...all.movies.filter(item=>item.provider!=='YouTube')]
+    })):freeMoviesPage(state.country,1,scope);
+  void request.then(data=>{
     if(!section.isConnected)return;
     const items=listedFreeMovies(data,scope);
     const shelf=section.dataset.freeMovies==='shelf';
     const genreOf=item=>item.genre||titleById(item.id)?.genre||'';
     const countriesOf=item=>item.productionCountries||titleById(item.id)?.productionCountries||[];
     const genres=[...new Set(items.map(genreOf).filter(Boolean))].sort();
-    const years=[...new Set(items.map(item=>item.year).filter(Number.isInteger))].sort((a,b)=>b-a);
-    const filters=scope==='in-app'&&items.length?'<div class="free-movie-filters">'+
+    const years=[...new Set([2020,...items.map(item=>item.year).filter(Number.isInteger)])].sort((a,b)=>b-a);
+    const platforms=[...new Set(['YouTube','Internet Archive','Wikimedia Commons','Netflix','Prime Video',...items.map(item=>item.provider).filter(Boolean)])];
+    const filters=items.length?'<div class="free-movie-filters">'+
       '<input type="search" aria-label="Search free movies" placeholder="Search free movies">'+
+      '<select aria-label="Free movie platform"><option value="">All platforms</option>'+platforms.map(platform=>'<option'+
+        (scope==='youtube'&&platform==='YouTube'?' selected':'')+'>'+escape(platform)+'</option>').join('')+'</select>'+
       '<select aria-label="Free movie year"><option value="">All years</option>'+years.map(year=>'<option>'+year+'</option>').join('')+'</select>'+
       '<select aria-label="Free movie genre"><option value="">All genres</option>'+genres.map(genre=>'<option>'+escape(genre)+'</option>').join('')+'</select>'+
       '<select aria-label="Free movie production"><option value="">All film industries</option>'+
@@ -863,14 +866,16 @@ function loadFreeMovieSection(section){
     const renderCards=()=>{
       const genre=section.querySelector('[aria-label="Free movie genre"]')?.value;
       const industry=section.querySelector('[aria-label="Free movie production"]')?.value;
+      const platform=section.querySelector('[aria-label="Free movie platform"]')?.value;
       const year=Number(section.querySelector('[aria-label="Free movie year"]')?.value||0);
       const query=section.querySelector('[aria-label="Search free movies"]')?.value.trim().toLowerCase();
       const selected=items.filter(item=>(!genre||genreOf(item)===genre)&&(!industry||countriesOf(item).includes(filmIndustries[industry]))&&
-        (!year||item.year===year)&&(!query||item.title.toLowerCase().includes(query)));
+        (!platform||item.provider===platform)&&(!year||item.year===year)&&(!query||item.title.toLowerCase().includes(query)));
       if(grid.contains(inlinePreview?.card))endPreview();
-      grid.innerHTML=selected.map(item=>freeMovieCard(item,scope==='youtube')).join('');
+      grid.innerHTML=selected.map(freeMovieCard).join('');
       grid.scrollLeft=0;
       empty.hidden=Boolean(selected.length);
+      if(!selected.length)empty.textContent=platform?'No verified free in-app movies match your filters on '+platform+'.':'No free films match these filters in this region.';
     };
     section.querySelector('.free-movie-filters')?.addEventListener('change',renderCards);
     section.querySelector('[aria-label="Search free movies"]')?.addEventListener('input',renderCards);
@@ -886,7 +891,7 @@ async function loadMoreFreeMovies(page,button){
     const data=await freeMoviesPage(state.country,page,section.dataset.freeScope);
     if(!section.isConnected)return;
     const items=listedFreeMovies(data,section.dataset.freeScope);
-    section.querySelector('.free-movie-grid').insertAdjacentHTML('beforeend',items.map(item=>freeMovieCard(item,section.dataset.freeScope==='youtube')).join(''));
+    section.querySelector('.free-movie-grid').insertAdjacentHTML('beforeend',items.map(freeMovieCard).join(''));
     button.parentElement.innerHTML=nextFreeMovies(data.nextPage);
     announce(items.length?items.length+' more free movies loaded.':'No verified free links on this page.');
   }catch(error){announce(error.message,true);}
@@ -1504,7 +1509,7 @@ async function openStream(kind,id,skip=[]) {
     };
     if(source.type==='youtube'){
       const film=kind==='title'?titleById(id):null;
-      const embed='https://www.youtube-nocookie.com/embed/'+source.id+'?'+new URLSearchParams({playsinline:'1',cc_lang_pref:state.language,enablejsapi:'1',origin:location.origin});
+      const embed='https://www.youtube-nocookie.com/embed/'+source.id+'?'+new URLSearchParams({autoplay:'1',playsinline:'1',cc_lang_pref:state.language,enablejsapi:'1',origin:location.origin});
       const credit=film?.attribution&&film.licenseSource?'<p>'+escape(film.attribution)+' · <a class="inline-link" href="'+
         escape(film.licenseSource)+'" target="_blank" rel="noopener">License and film credits</a></p>':'';
       show('<h2>'+escape(title)+'</h2><iframe class="trailer full-player" data-full-youtube title="'+escape(title)+'" src="'+escape(embed)+
@@ -1567,6 +1572,7 @@ async function openStream(kind,id,skip=[]) {
       streamPlayer.on(Hls.Events.ERROR,(_,error)=>{if(error.fatal&&!fallback())status.textContent='The stream is temporarily unavailable.';});
       streamPlayer.loadSource(source.url);streamPlayer.attachMedia(video);
     }else video.src=source.url;
+    void video.play().catch(()=>{});
   }catch(error){
     if(!dialog.open||modal.firstElementChild!==slot)return;
     show('<h2>'+escape(title)+'</h2><p role="status">'+escape(error.message||'Playback unavailable.')+'</p>'+
@@ -1920,7 +1926,7 @@ document.addEventListener('click',event=>{
 let hoverTimer;
 document.addEventListener('pointerover',event=>{
   const card=event.target.closest('[data-preview-id]');
-  if(!card || !card.querySelector('[data-action="card-preview"]') || card.contains(event.relatedTarget) || event.pointerType!=='mouse' || reducedMotion.matches || (dialog.open&&!dialog.contains(card))) return;
+  if(!card || card.contains(event.relatedTarget) || event.pointerType!=='mouse' || reducedMotion.matches || (dialog.open&&!dialog.contains(card))) return;
   clearTimeout(hoverTimer);
   hoverTimer=setTimeout(()=>{if(card.isConnected&&card.matches(':hover')&&(!dialog.open||dialog.contains(card)))void requestPreview(card,{hover:true});},350);
 });

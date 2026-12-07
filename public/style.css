@@ -769,11 +769,7 @@ body:has(#dialog[open]){overflow:hidden}
 @media(prefers-reduced-motion:reduce){.title-playback-status img{animation:none}}
 
 .home-movie-rows .section-head p,.coming-soon-editorial .section-head p{margin:3px 0 0;font-size:.82rem}
-.coming-soon-editorial .poster-grid{grid-auto-columns:clamp(150px,22vw,235px)}
-.coming-soon-item{min-width:0;scroll-snap-align:start;border:1px solid var(--line);border-radius:14px;padding:10px;background:var(--panel)}
-.coming-soon-item button{display:grid;gap:7px;width:100%;padding:0;background:none;border:0;color:var(--text);text-align:left;font:inherit}
-.coming-soon-item img{width:100%;aspect-ratio:2/3;object-fit:cover;border-radius:9px}
-.coming-soon-item small{display:block;margin-top:7px;color:var(--teal)}
-.coming-soon-item p{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;margin:6px 0 0;color:var(--muted);font-size:.8rem}
+.coming-soon-item{min-width:0;scroll-snap-align:start}
+.coming-soon-item>p{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;margin:7px 0 0;color:var(--muted);font-size:.8rem}
 .free-movie-filters{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 12px}
 .free-movie-filters select{max-width:100%}
