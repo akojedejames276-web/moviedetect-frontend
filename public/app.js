@@ -1343,7 +1343,11 @@ function detail(id,{fromResults=false,scroll=0,focus=''}={}) {
   const official=title.officialProvider;
   const viewing=archive?'Free viewing is listed with an external provider.':canPlay?'Playback is available to eligible viewers in MovieDetect.':title.sample?'This open film preview is available in MovieDetect.':title.trailer?'No verified watch provider is available yet. You can watch the trailer.':'No verified viewing option is available for this title.';
   const resume=resumePosition(id);
-  const action=canPlay?'<button type="button" class="button" data-action="detail-stream" data-value="'+id+'">'+icon('play')+' '+(resume?'Resume':title.openFilm?'Watch full film free':'Watch now')+'</button>':
+  const episodePicker=title.type==='tv'&&capabilities.nexstreamReady?
+    '<form class="episode-playback" data-episode-title="'+escape(id)+'"><label>Season <input name="season" type="number" min="0" max="999" value="1" required></label>'+
+    '<label>Episode <input name="episode" type="number" min="1" max="9999" value="1" required></label>'+
+    '<button class="button" type="submit">Watch Episode</button></form>':'';
+  const action=episodePicker&&!canPlay?'':canPlay?'<button type="button" class="button" data-action="detail-stream" data-value="'+id+'">'+icon('play')+' '+(resume?'Resume':title.openFilm?'Watch full film free':'Watch now')+'</button>':
     title.sample?'<button type="button" class="button" data-action="detail-sample" data-value="'+id+'">'+icon('play')+' '+(resume?'Resume sample':t('Watch the sample'))+'</button>':
     (capabilities.watchProviders||capabilities.finderReady||archive?'<button type="button" class="button" data-action="detail-stream" data-value="'+id+'">'+icon('play')+' Watch Now</button>':
       official?'<button type="button" class="button" data-action="official-watch">Find where to watch</button>':'')+
@@ -1362,7 +1366,7 @@ function detail(id,{fromResults=false,scroll=0,focus=''}={}) {
     '<section><h3>Overview</h3><p>'+escape(title.description)+'</p></section>'+(title.cast?'<section><h3>Cast &amp; Crew</h3><p>'+escape(title.cast)+'</p></section>':'')+
     '<div class="detail-actions">'+action+watchlistButton(id)+'<button type="button" class="button outline" data-action="notify-title" data-value="'+id+'">Notify Me</button>'+'<button type="button" class="button outline" data-action="title-feedback" data-value="'+id+'">'+icon('message')+' Feedback</button>'+shareMenu(title)+'</div>'+
     '<p class="title-playback-status" role="status"><img src="/icon.svg" alt="" width="20" height="20"> Checking playback sources…</p>'+
-    (releaseDate(title)?'<p>Scheduled '+releaseDateLabel(releaseDate(title))+
+    episodePicker+(releaseDate(title)?'<p>Scheduled '+releaseDateLabel(releaseDate(title))+
       (title.releaseSource?' · <a class="inline-link" href="'+escape(title.releaseSource)+'" target="_blank" rel="noopener">Release source</a>':'')+'</p>':'')+
     '</div><aside><details class="watch-options-dropdown"><summary>Legal Watch Options</summary><div class="watch-options-scroll" role="region" aria-label="Provider listings" tabindex="0"><p class="watch-note">'+viewing+'</p>'+
     (archive?'<div class="watch-provider"><span>'+escape(archive.name)+'<small>Free · US listing</small></span></div>':'')+
@@ -1493,20 +1497,23 @@ function eventDetail(id) {
   });
 }
 function stopStream(){streamPlayer?.destroy();streamPlayer=null;}
-async function openStream(kind,id,skip=[]) {
-  if(kind==='title'&&!requirePlaybackAccount(()=>openStream(kind,id)))return;
-  const title=kind==='title'?titleById(id)?.title:events.find(event=>event.id===id)?.title;
+async function openStream(kind,id,skip=[],episode={}) {
+  const resume=()=>openStream(kind,id,skip,episode);
+  if(kind!=='event'&&!requirePlaybackAccount(resume))return;
+  const filmTitle=kind==='event'?events.find(event=>event.id===id)?.title:titleById(id)?.title;
+  const title=kind==='episode'&&filmTitle?filmTitle+' · S'+episode.season+' E'+episode.episode:filmTitle;
   if(!title)return;
   show('<h2>'+escape(title)+'</h2><div class="playback-search" role="status">'+
     '<img src="/icon.svg" alt="" width="52" height="52"><p>Finding a playback source…</p></div>');
   let slot=modal.firstElementChild;
   try {
-    const response=await fetch('/api/playback?'+new URLSearchParams({kind,id,country:state.country,skip:skip.join(',')}));
+    const progress=kind==='title'?Math.floor(resumePosition(id)):0;
+    const response=await fetch('/api/playback?'+new URLSearchParams({kind,id,country:state.country,skip:skip.join(','),progress,...episode}));
     const data=await response.json();
     if(!dialog.open || modal.firstElementChild!==slot)return;
-    if(response.status===401&&kind==='title'){
+    if(response.status===401&&kind!=='event'){
       state.user=null;
-      requirePlaybackAccount(()=>openStream(kind,id));
+      requirePlaybackAccount(resume);
       return;
     }
     if(response.status===403){
@@ -1524,9 +1531,20 @@ async function openStream(kind,id,skip=[]) {
     const fallback=()=>{
       if(!data.hasFallback||switched||!dialog.open||modal.firstElementChild!==slot)return false;
       switched=true;
-      void openStream(kind,id,[...skip,data.sourceKey]);
+      void openStream(kind,id,[...skip,data.sourceKey],episode);
       return true;
     };
+    if(source.type==='nexstream'){
+      const url=new URL(source.url);
+      if(url.origin!=='https://api.codespecters.com')throw new Error('Player address unavailable.');
+      show('<h2>'+escape(title)+'</h2><iframe class="trailer full-player" title="'+escape(title)+'" src="'+escape(url.href)+
+        '" sandbox="allow-scripts allow-same-origin allow-presentation" referrerpolicy="strict-origin-when-cross-origin" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen></iframe>'+
+        (data.hasFallback?'<button class="button outline" type="button" data-next-playback>Try another source</button>':''),'stream');
+      slot=modal.firstElementChild;
+      modal.querySelector('[data-next-playback]')?.addEventListener('click',fallback);
+      modal.querySelector('iframe').addEventListener('error',fallback,{once:true});
+      return;
+    }
     if(source.type==='youtube'){
       const film=kind==='title'?titleById(id):null;
       const embed='https://www.youtube-nocookie.com/embed/'+source.id+'?'+new URLSearchParams({autoplay:'1',playsinline:'1',cc_lang_pref:state.language,enablejsapi:'1',origin:location.origin});
@@ -1596,8 +1614,8 @@ async function openStream(kind,id,skip=[]) {
   }catch(error){
     if(!dialog.open||modal.firstElementChild!==slot)return;
     show('<h2>'+escape(title)+'</h2><p role="status">'+escape(error.message||'Playback unavailable.')+'</p>'+
-      '<button type="button" class="button" data-action="'+(kind==='title'?'stream-title':'stream-event')+
-      '" data-value="'+escape(id)+'">Try again</button>');
+      '<button type="button" class="button" data-retry-playback>Try again</button>');
+    modal.querySelector('[data-retry-playback]').addEventListener('click',resume);
   }
 }
 let quoteVersion = 0;
@@ -2077,6 +2095,15 @@ window.addEventListener('scroll',()=>{
 stickyHeader.addEventListener('focusin',()=>stickyHeader.classList.remove('header-hidden'));
 
 document.addEventListener('submit',async event=>{
+  const episodeForm=event.target.closest('[data-episode-title]');
+  if(episodeForm){
+    event.preventDefault();
+    const {season,episode}=Object.fromEntries(new FormData(episodeForm));
+    const id=episodeForm.dataset.episodeTitle;
+    detailReturn={id,fromResults:Boolean(resultReturn&&!resultReturn.chat),scroll:dialog.scrollTop};
+    void openStream('episode',id,[],{season,episode});
+    return;
+  }
   const form=event.target;
   if(form.id==='title-feedback-form'){
     event.preventDefault();
