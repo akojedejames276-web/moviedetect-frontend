@@ -604,7 +604,6 @@ function upcomingShows() {
   return shows.filter(title=>title.nextEpisode && title.nextEpisode>=today).sort((a,b)=>a.nextEpisode.localeCompare(b.nextEpisode));
 }
 function home() {
-  if(capabilities.playbackTrial)return detectBox()+freeMovieSection(true);
   const trending=trendingMovies;
   const byGenre=(...genres)=>movies.filter(title=>genres.includes(title.genre)&&!title.sample);
   const movieRows=[
@@ -719,7 +718,6 @@ async function loadMoreFreeMovies(page,button){
   finally{button.disabled=false;}
 }
 function watch(kind='all') {
-  if(capabilities.playbackTrial&&kind!=='tv')return freeMovieSection(true);
   const items=kind==='tv'?shows:kind==='movie'?movies:titles;
   const filters=['All',...[...new Set(items.flatMap(title=>title.genres||[title.genre]))].sort(),...(kind==='tv'?[]:['Playable sample'])];
   const active=filters.includes(state.filter)?state.filter:'All';
