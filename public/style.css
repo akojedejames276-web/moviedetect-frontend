@@ -856,3 +856,9 @@ body:has(#dialog[open]){overflow:hidden}
   .account-cover{border-radius:16px}
   .account-fields,.account-fields.account-region{grid-template-columns:1fr}
 }
+[data-theme="light"] .account-page .button.outline{
+  background:var(--panel);color:var(--text);border-color:var(--line);
+}
+[data-theme="light"] .account-page .button.outline:hover{
+  background:color-mix(in srgb,var(--teal) 9%,var(--panel));border-color:var(--teal);
+}
