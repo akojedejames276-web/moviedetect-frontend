@@ -10,10 +10,11 @@ const getJson=path=>fetch(path).then(response=>{
   if(!response.ok)throw new Error('Service unavailable');
   return response.json();
 });
-const [{titles,prices,plans,premiumPrices={},playable=[]}, capabilities, liveFeed] = await Promise.all([
+const [{titles,prices,plans,premiumPrices={},playable=[]}, capabilities, liveFeed, initialHomeFeed] = await Promise.all([
   getJson('/api/catalog'),
   getJson('/api/app/capabilities').catch(()=>({})),
-  getJson('/api/events/live').catch(()=>({results:[]}))
+  getJson('/api/events/live').catch(()=>({results:[]})),
+  ['/', '/watchlist','/library','/watch'].includes(location.pathname)?getJson('/api/home-feed').catch(()=>null):null
 ]);
 const routeNames = ['Home','Movies','TV Shows','Watchlist','Live'];
 const routes = ['/','/movies','/tv-shows','/watchlist','/sports'];
@@ -132,7 +133,13 @@ const money=value=>formatMoney(value,state.currency);
 const formatDate=value=>new Intl.DateTimeFormat(state.language,{dateStyle:'medium'}).format(new Date(value));
 const artwork = id => '/art/'+id+'.jpg';
 const route = () => pagePaths.includes(location.pathname) ? location.pathname : '/';
-const titleById = id => titles.find(title => title.id === id);
+let homeFeedData=initialHomeFeed;
+const homeMovieIndex=new Map();
+function indexHomeFeed(data){
+  for(const movie of Object.values(data||{}).flat())homeMovieIndex.set(movie.id,movie);
+}
+indexHomeFeed(homeFeedData);
+const titleById = id => homeMovieIndex.get(id)||titles.find(title => title.id === id);
 const brand = () => '<a href="/" data-nav class="brand"><span aria-hidden="true">M</span>MovieDetect</a>';
 
 function updateConnection(){
@@ -299,9 +306,12 @@ const catalogFeatures={
   '/movies':[{id:'maverick',image:'maverick-backdrop'},{id:'dune',image:'dune-backdrop'}],
   '/tv-shows':[{id:'severance',image:'severance'}]
 };
-function heroFeatures(){return catalogFeatures[route()]||features;}
+function heroFeatures(){
+  if(route()==='/')return (homeFeedData?.hero||[]).map(movie=>({id:movie.id,art:movie.backdropUrl||movie.posterUrl}));
+  return catalogFeatures[route()]||features;
+}
 function currentFeature(){const list=heroFeatures();return list[state.hero%list.length];}
-function featuredTitle(){return titleById(currentFeature().id);}
+function featuredTitle(){return titleById(currentFeature()?.id);}
 
 function playerUrl(title,expanded=false,inline=false) {
   const params=new URLSearchParams({
@@ -315,17 +325,19 @@ function playerUrl(title,expanded=false,inline=false) {
 function heroVisual() {
   const feature=currentFeature();
   const title=featuredTitle();
-  return '<div class="hero-visual" style="--art:url('+artwork(feature.image)+')" aria-hidden="true">'+
-    (!heroPlayback.expanded?'<iframe id="hero-player" tabindex="-1" title="Background trailer" src="'+escape(playerUrl(title))+'" allow="autoplay; encrypted-media" referrerpolicy="strict-origin-when-cross-origin"></iframe>':'')+
+  return '<div class="hero-visual" style="--art:url('+escape(feature?.art||artwork(feature?.image||'hero'))+')" aria-hidden="true">'+
+    (title?.trailer&&!heroPlayback.expanded?'<iframe id="hero-player" tabindex="-1" title="Background trailer" src="'+escape(playerUrl(title))+'" allow="autoplay; encrypted-media" referrerpolicy="strict-origin-when-cross-origin"></iframe>':'')+
     '</div>';
 }
 function heroTitle() {
   const title=featuredTitle();
-  return '<div class="hero-title-overlay" data-hero-overlay="title">'+heroDismiss('title','Hide featured movie details')+'<button type="button" class="hero-title-card" data-action="title" data-value="'+title.id+'"><span class="eyebrow">Now discovering</span>'+
-    '<strong>'+title.title+'</strong><span class="hero-description">'+title.description+'</span><span class="metadata">'+title.year+
+  if(!title)return '';
+  return '<div class="hero-title-overlay" data-hero-overlay="title">'+heroDismiss('title','Hide featured movie details')+'<button type="button" class="hero-title-card" data-action="title" data-value="'+title.id+'"><span class="eyebrow">'+(route()==='/'?'Upcoming release':'Now discovering')+'</span>'+
+    '<strong>'+escape(title.title)+'</strong><span class="hero-description">'+escape(title.description)+'</span><span class="metadata">'+(title.releaseDate?releaseDateLabel(title.releaseDate):title.year)+
     ' <span>·</span> '+title.genre+(title.rating?' <span>·</span> '+title.rating+'/10':'')+'</span></button></div>';
 }
 function heroControls() {
+  if(!featuredTitle()?.trailer)return '';
   const playing=heroPlayback.playing;
   const audio=heroPlayback.muted?'Unmute trailer':'Mute trailer';
   return '<div class="hero-controls" aria-label="Featured trailer controls">'+
@@ -340,7 +352,13 @@ function hero(catalogHeading=''){
 }
 function refreshHero(parts=['.hero-visual','.hero-title-overlay','.hero-controls']) {
   const renderPart={'.hero-visual':heroVisual,'.hero-title-overlay':heroTitle,'.hero-controls':heroControls};
-  for(const part of parts) document.querySelector('#featured '+part)?.replaceWith(document.createRange().createContextualFragment(renderPart[part]()));
+  for(const part of parts){
+    const fragment=document.createRange().createContextualFragment(renderPart[part]());
+    const previous=document.querySelector('#featured '+part);
+    if(previous)previous.replaceWith(fragment);
+    else if(part==='.hero-title-overlay')document.querySelector('.hero-overlays')?.prepend(fragment);
+    else if(part==='.hero-controls')document.querySelector('.hero-overlays')?.append(fragment);
+  }
   if(parts.includes('.hero-visual')) connectHeroPlayer();
   syncHeroOverlays();
 }
@@ -660,7 +678,7 @@ const newestShows=[...shows].sort((a,b)=>(b.premiere || b.year+'-01-01').localeC
 const trendingMovies=['blade','dune','matrix','maverick','avatar','oppenheimer','barbie','everything','interstellar','dune-two'].map(titleById).filter(Boolean);
 const trendingShows=['alien-earth','knight-seven','severance','pitt','fallout','lastofus','wednesday','dragon'].map(titleById).filter(Boolean);
 const recommendedShows=['andor','shogun','arcane','dark','bear','penguin','silo','paradise'].map(titleById).filter(Boolean);
-const releaseDate=title=>title.releaseDates?.[state.country]||title.nextEpisode||'';
+const releaseDate=title=>title.releaseDates?.[state.country]||title.releaseDate||title.nextEpisode||'';
 const releaseDateLabel=date=>date?new Intl.DateTimeFormat(state.language,{dateStyle:'medium',timeZone:'UTC'}).format(new Date(date+'T00:00:00Z')):'Date pending';
 const releaseKinds={release:'Release date',provider:'Legal provider availability',playback:'MovieDetect playback'};
 function upcomingMovies(){
@@ -675,18 +693,17 @@ function upcomingShows() {
   return shows.filter(title=>title.nextEpisode && title.nextEpisode>=today).sort((a,b)=>a.nextEpisode.localeCompare(b.nextEpisode));
 }
 function home() {
-  const trending=trendingMovies;
-  const byGenre=(...genres)=>movies.filter(title=>genres.includes(title.genre)&&!title.sample);
+  const rows=homeFeedData||{};
   const movieRows=[
-    [state.language==='en'?'Trending Now':t('Trending now'),trending,'/movies',{id:'regional-trending'}],
-    ['New Releases',newMovies()],
-    ['Popular',movies.filter(title=>!title.sample).slice(4,14)],
-    ['Top Rated',sortedMovies.slice(0,9)],
-    ['Action & Sci-fi',byGenre('Action','Sci-fi')],
-    ['Animation',byGenre('Animation'),'/movies?genre=Animation'],
-    ['Drama',byGenre('Drama'),'/movies?genre=Drama'],
-    ['Comedy',byGenre('Comedy'),'/movies?genre=Comedy'],
-    ['Mystery & Thrillers',byGenre('Mystery','Thriller','Horror')]
+    ['Trending Now',rows.trending,'Worldwide weekly trends · TMDB'],
+    ['New Releases',rows.newReleases,'Released in the last three months'],
+    ['Popular',rows.popular,'Worldwide audience vote count · TMDB'],
+    ['Top Rated',rows.top,'Worldwide audience ratings · at least 500 votes'],
+    ['Action & Sci-fi',rows.action,'Audience ratings and vote count'],
+    ['Animation',rows.animation,'Audience ratings and vote count'],
+    ['Drama',rows.drama,'Audience ratings and vote count'],
+    ['Comedy',rows.comedy,'Audience ratings and vote count'],
+    ['Mystery & Thrillers',rows.mystery,'Audience ratings and vote count']
   ];
   const seriesRows=[
     ['Trending TV Shows',trendingShows],
@@ -696,11 +713,26 @@ function home() {
     ['Upcoming Episodes',upcomingShows(),{upcoming:true}]
   ];
   return hero()+continueWatching()+
-    '<div class="home-movie-rows">'+movieRows.map(args=>shelf(...args)).join('')+'</div>'+freeMovieSection()+
-    shelf('Coming Soon',upcomingMovies(),'/movies?upcoming=1',{upcoming:true,id:'coming-soon'})+
+    '<div class="home-movie-rows">'+movieRows.map(([label,items,note])=>homeMovieShelf(label,items,note)).join('')+'</div>'+freeMovieSection()+
+    comingSoonShelf(rows.upcoming||[])+
     freeMovieSection(false,'youtube',true)+homeFeatures()+
     '<div class="home-series-rows">'+seriesRows.map(([label,items,options])=>shelf(label,items,'/tv-shows',options)).join('')+'</div>'+
     homeEvents();
+}
+function homeMovieShelf(label,items,note){
+  return '<section class="section home-shelf"><div class="section-head"><div><h2>'+escape(label)+'</h2><p class="subtle">'+escape(note)+'</p></div>'+
+    (items?.length>1?railButtons():'')+'</div>'+
+    (items?.length?cards(items,{featured:true}):'<p class="empty">No titles available for this row yet.</p>')+'</section>';
+}
+function comingSoonShelf(items){
+  return '<section class="section home-shelf coming-soon-editorial" id="coming-soon"><div class="section-head"><div><h2>Coming Soon</h2>'+
+    '<p class="subtle">Scheduled in the next three months</p></div>'+(items.length>1?railButtons():'')+'</div>'+
+    (items.length?'<div class="poster-grid">'+items.map(movie=>
+      '<article class="coming-soon-item"><button data-action="title" data-value="'+escape(movie.id)+'" type="button">'+
+      '<img src="'+escape(poster(movie))+'" alt="" loading="lazy"><strong>'+escape(movie.title)+'</strong></button>'+
+      '<small>'+escape(releaseDateLabel(movie.releaseDate))+(movie.rating?' · '+escape(movie.rating)+'/10':' · Rating pending')+'</small>'+
+      (movie.description?'<p>'+escape(movie.description)+'</p>':'')+'</article>').join('')+'</div>':
+      '<p class="empty">No upcoming releases are currently listed.</p>')+'</section>';
 }
 function homeFeatures() {
   const features=[
@@ -807,17 +839,42 @@ function loadRegionalTrending(){
 function loadFreeMovies(){
   for(const section of main.querySelectorAll('[data-free-movies]'))loadFreeMovieSection(section);
 }
+const filmIndustries={Hollywood:'US',Nollywood:'NG',Bollywood:'IN'};
 function loadFreeMovieSection(section){
   const scope=section.dataset.freeScope;
   void freeMoviesPage(state.country,1,scope).then(data=>{
     if(!section.isConnected)return;
     const items=listedFreeMovies(data,scope);
     const shelf=section.dataset.freeMovies==='shelf';
+    const genreOf=item=>item.genre||titleById(item.id)?.genre||'';
+    const countriesOf=item=>item.productionCountries||titleById(item.id)?.productionCountries||[];
+    const genres=[...new Set(items.map(genreOf).filter(Boolean))].sort();
+    const years=[...new Set(items.map(item=>item.year).filter(Number.isInteger))].sort((a,b)=>b-a);
+    const filters=scope==='in-app'&&items.length?'<div class="free-movie-filters">'+
+      '<input type="search" aria-label="Search free movies" placeholder="Search free movies">'+
+      '<select aria-label="Free movie year"><option value="">All years</option>'+years.map(year=>'<option>'+year+'</option>').join('')+'</select>'+
+      '<select aria-label="Free movie genre"><option value="">All genres</option>'+genres.map(genre=>'<option>'+escape(genre)+'</option>').join('')+'</select>'+
+      '<select aria-label="Free movie production"><option value="">All film industries</option>'+
+      Object.keys(filmIndustries).map(name=>'<option>'+name+'</option>').join('')+'</select></div>':'';
     if(shelf&&items.length>1)section.previousElementSibling.insertAdjacentHTML('beforeend',railButtons());
-    section.innerHTML=(items.length||data.nextPage&&!shelf?'<div class="poster-grid free-movie-grid">'+items.map(item=>freeMovieCard(item,scope==='youtube')).join('')+'</div>'+
-      (scope!=='in-app'&&scope!=='youtube'?'<small>Regional availability via <a href="https://www.watchmode.com/" target="_blank" rel="noopener">Watchmode</a>.</small>':''):
-      '<p class="empty">No free viewing options are listed for this region.</p>')+
-      (shelf?'':'<div class="more-free-movies">'+nextFreeMovies(data.nextPage)+'</div>');
+    section.innerHTML=filters+'<div class="poster-grid free-movie-grid"></div><p class="empty" hidden>No free films match these filters in this region.</p>';
+    const grid=section.querySelector('.free-movie-grid');
+    const empty=section.querySelector('.empty');
+    const renderCards=()=>{
+      const genre=section.querySelector('[aria-label="Free movie genre"]')?.value;
+      const industry=section.querySelector('[aria-label="Free movie production"]')?.value;
+      const year=Number(section.querySelector('[aria-label="Free movie year"]')?.value||0);
+      const query=section.querySelector('[aria-label="Search free movies"]')?.value.trim().toLowerCase();
+      const selected=items.filter(item=>(!genre||genreOf(item)===genre)&&(!industry||countriesOf(item).includes(filmIndustries[industry]))&&
+        (!year||item.year===year)&&(!query||item.title.toLowerCase().includes(query)));
+      if(grid.contains(inlinePreview?.card))endPreview();
+      grid.innerHTML=selected.map(item=>freeMovieCard(item,scope==='youtube')).join('');
+      grid.scrollLeft=0;
+      empty.hidden=Boolean(selected.length);
+    };
+    section.querySelector('.free-movie-filters')?.addEventListener('change',renderCards);
+    section.querySelector('[aria-label="Search free movies"]')?.addEventListener('input',renderCards);
+    renderCards();
   }).catch(()=>{
     if(section.isConnected)section.innerHTML='<p class="empty">Free viewing options are temporarily unavailable.</p>';
   });
@@ -911,7 +968,7 @@ function live() {
     '<p class="empty">No '+(state.eventStatus==='Replays'?'replays':state.eventStatus==='Live Now'?'live events':'upcoming events')+' in this category.</p>')+'</section>';
 }
 function library() {
-  const selected=titles.filter(title=>(state.user?.saved||state.saved).includes(title.id));
+  const selected=(state.user?.saved||state.saved).map(titleById).filter(Boolean);
   const savedEvents=events.filter(event=>state.reminder.includes(event.id));
   return '<section class="page-heading"><h1>'+t('Library')+'</h1><p>'+(state.user?'Your watchlist, progress, and saved events are synced to your account.':'Your viewing progress and saved events are stored on this device.')+'</p></section>'+
     continueWatching()+'<section class="section library-content"><h2>Watchlist</h2>'+
@@ -1172,7 +1229,21 @@ for (const path of Object.keys(info)) views[path]=()=>information(path);
 function render() {
   const path=route();
   if(!state.user && ['/watchlist','/profile'].includes(path))history.replaceState(null,'','/signin?redirect='+encodeURIComponent(path));
-  endPreview({resumeHero:false}); renderChrome(); main.innerHTML = views[route()](); connectHeroPlayer(); syncHeroOverlays(); scheduleHero(); loadFreeMovies(); loadRegionalTrending(); }
+  endPreview({resumeHero:false}); renderChrome(); main.innerHTML = views[route()](); connectHeroPlayer(); syncHeroOverlays(); scheduleHero(); loadFreeMovies(); loadRegionalTrending();
+  if(path==='/'&&!homeFeedData){
+    homeFeedData={};
+    void getJson('/api/home-feed').then(data=>{
+      homeFeedData=data;
+      indexHomeFeed(data);
+      if(route()==='/'&&!dialog.open){
+        const clue=document.querySelector('#clue')?.value;
+        render();
+        const field=document.querySelector('#clue');
+        if(field&&clue)field.value=clue;
+      }
+    }).catch(()=>{});
+  }
+}
 function navigate(path) { if(route()!==path.split('?')[0])dismissedHeroOverlays.clear(); document.querySelector('#header').classList.remove('header-hidden'); if (location.pathname+location.search!==path) history.pushState(null,'',path); render(); if(route()==='/profile'&&state.user)showProfile(); window.scrollTo(0,0); }
 function show(content,layout='') {
   endPreview({resumeHero:false});
@@ -1260,7 +1331,7 @@ function detail(id,{fromResults=false,scroll=0,focus=''}={}) {
   const seen=new Set([id,...similar.map(item=>item.id)]);
   const picks=titles.filter(item=>!seen.has(item.id)&&(item.type||'movie')===(title.type||'movie')&&!item.sample)
     .sort((a,b)=>(b.rating||0)-(a.rating||0)).slice(0,8);
-  show('<article class="title-screen" data-title="'+id+'"><div class="detail-backdrop" style="--detail-art:url('+artwork(title.backdrop||title.poster||id)+')">'+
+  show('<article class="title-screen" data-title="'+id+'"><div class="detail-backdrop" style="--detail-art:url('+escape(title.backdropUrl||artwork(title.backdrop||title.poster||id))+')">'+
     '<div class="detail-media">'+bannerTrailer+'</div><div class="detail-heading"><div><h2>'+escape(title.title)+'</h2>'+titleMeta(title)+'</div>'+
     (matched?confidenceBadge(matched):'')+'</div></div><div class="detail-columns"><div>'+genreTags(title)+
     '<section><h3>Overview</h3><p>'+escape(title.description)+'</p></section>'+(title.cast?'<section><h3>Cast &amp; Crew</h3><p>'+escape(title.cast)+'</p></section>':'')+
