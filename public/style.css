@@ -690,6 +690,7 @@ body:has(#dialog[open]){overflow:hidden}
 .profile-billing .plan-card>.button{margin:8px 8px 0 0}
 #dialog[data-panel="stream"]{width:min(1240px,calc(100% - 18px));max-height:calc(100dvh - 18px)}
 #dialog[data-panel="stream"] h2{padding-right:36px}
+.research-player-label{margin:0;padding:8px 12px;background:var(--panel);color:var(--muted);font-size:.82rem;text-align:center}
 #dialog .full-player{display:block;width:100%;height:auto;aspect-ratio:16/9;max-height:78dvh;background:#000;object-fit:contain}
 .detail-similar{margin:20px clamp(12px,3vw,28px)}
 .detail-similar>.poster-grid{margin-top:12px}

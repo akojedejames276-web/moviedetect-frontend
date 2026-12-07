@@ -382,6 +382,9 @@ window.addEventListener('message',event=>{
     let message;
     try{message=typeof event.data==='string'?JSON.parse(event.data):event.data;}catch{return;}
     if(message?.event==='onError')fullPlayer.dispatchEvent(new Event('error'));
+    else if((message?.event==='onStateChange'&&message.info===1)||message?.info?.playerState===1){
+      fullPlayer.dispatchEvent(new Event('provider-playing'));
+    }
     return;
   }
   if(event.origin===playerOrigin && event.source && event.source===inlinePreview?.player?.contentWindow){receivePreviewEvent(event.data);return;}
@@ -1517,6 +1520,7 @@ async function openStream(kind,id,skip=[],episode={}) {
   show('<h2>'+escape(title)+'</h2><div class="playback-search" role="status">'+
     '<img src="/icon.svg" alt="" width="52" height="52"><p>Finding a playback source…</p></div>');
   let slot=modal.firstElementChild;
+  const watchStarted=performance.now();
   try {
     const progress=kind==='title'?Math.floor(resumePosition(id)):0;
     const response=await fetch('/api/playback?'+new URLSearchParams({kind,id,country:state.country,skip:skip.join(','),progress,...episode}));
@@ -1538,6 +1542,12 @@ async function openStream(kind,id,skip=[],episode={}) {
     if(!response.ok)throw new Error(data.error);
     const source=data.stream;
     const trialLimit=data.trialLimitSeconds;
+    const playerStarted=performance.now();
+    const measurePlayback=(milestone,start=playerStarted)=>{
+      if(!dialog.open||modal.firstElementChild!==slot)return;
+      performance.measure('moviedetect:playback:'+source.type+':'+milestone,{start});
+    };
+    measurePlayback('finder-response',watchStarted);
     let switched=false;
     const fallback=()=>{
       if(!data.hasFallback||switched||!dialog.open||modal.firstElementChild!==slot)return false;
@@ -1549,6 +1559,7 @@ async function openStream(kind,id,skip=[],episode={}) {
       const url=new URL(source.url);
       if(url.origin!=='https://api.codespecters.com')throw new Error('Player address unavailable.');
       show('<h2>'+escape(title)+'</h2><p class="form-status" role="status" data-provider-status>Connecting to the video player…</p>'+
+        '<p class="research-player-label">Unclaimed AI Research Project</p>'+
         '<iframe class="trailer full-player" title="'+escape(title)+
         '" sandbox="allow-scripts allow-same-origin allow-presentation" referrerpolicy="strict-origin-when-cross-origin" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen></iframe>'+
         '<div class="detail-actions"><button class="button outline" type="button" data-reload-player>Reload player</button>'+
@@ -1556,11 +1567,15 @@ async function openStream(kind,id,skip=[],episode={}) {
       slot=modal.firstElementChild;
       const frame=modal.querySelector('iframe');
       const status=modal.querySelector('[data-provider-status]');
+      let frameStarted;
       const load=()=>{
+        frameStarted=performance.now();
         status.textContent='Connecting to the video player…';
         frame.src=url.href;
       };
       frame.addEventListener('load',()=>{
+        if(frameStarted===undefined)return;
+        measurePlayback('embed-loaded',frameStarted);
         status.textContent='Press Play in the player if the movie does not start automatically.';
       });
       frame.addEventListener('error',()=>{
@@ -1583,8 +1598,12 @@ async function openStream(kind,id,skip=[],episode={}) {
       if(data.hasFallback)iframe.insertAdjacentHTML('afterend','<button class="button outline" type="button" data-next-playback>Try another source</button>');
       modal.querySelector('[data-next-playback]')?.addEventListener('click',fallback);
       iframe.addEventListener('error',fallback,{once:true});
+      iframe.addEventListener('provider-playing',()=>measurePlayback('playing'),{once:true});
       iframe.addEventListener('load',()=>{
-        iframe.contentWindow?.postMessage(JSON.stringify({event:'listening',id:'full-playback'}),playerOrigin);
+        measurePlayback('embed-loaded');
+        const player=iframe.contentWindow;
+        player?.postMessage(JSON.stringify({event:'listening',id:'full-playback'}),playerOrigin);
+        player?.postMessage(JSON.stringify({event:'command',func:'addEventListener',args:['onStateChange']}),playerOrigin);
       },{once:true});
       return;
     }
@@ -1607,6 +1626,8 @@ async function openStream(kind,id,skip=[],episode={}) {
       '<p class="form-status" role="status"></p>'+credit,'stream');
     slot=modal.firstElementChild;
     const video=modal.querySelector('video');
+    if(video.requestVideoFrameCallback)video.requestVideoFrameCallback(()=>measurePlayback('first-frame'));
+    else video.addEventListener('playing',()=>measurePlayback('playing'),{once:true});
     const status=modal.querySelector('.form-status');
     const select=modal.querySelector('.subtitle-picker select');
     if(select){
