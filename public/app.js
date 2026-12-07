@@ -1057,7 +1057,7 @@ function authPage(signup=false) {
  (signup?'<label>Full name<input name="name" required maxlength="100" autocomplete="name" placeholder="Enter your full name"></label>':'')+
  '<label>Email<input name="email" type="email" required maxlength="254" autocomplete="email" placeholder="Enter your email"></label><label>Password<input name="password" type="password" required maxlength="128" '+(signup?'minlength="8"':'')+' autocomplete="'+(signup?'new-password':'current-password')+'" placeholder="'+(signup?'Create a password':'Enter your password')+'"></label>'+
  (signup?'<label>Confirm password<input name="confirmation" type="password" required placeholder="Confirm your password" autocomplete="new-password"></label><label class="check-label"><input required type="checkbox"> I agree to the <a data-nav href="/terms">Terms of Service</a> and <a data-nav href="/privacy">Privacy Policy</a>.</label>':'<a class="inline-link" href="/recover" data-nav>Forgot password?</a>')+
- '<p role="status" class="form-status"></p><button class="button">'+heading+'</button><div class="auth-alternate">'+(signup?'Already have an account? ':'Don’t have an account? ')+'<a class="inline-link" data-nav href="'+(signup?'/signin':'/signup')+next+'">'+(signup?'Sign in':'Sign up')+'</a></div></form></section>';
+ '<p role="status" class="form-status"></p><button class="button">'+heading+'</button><div class="auth-alternate">'+(signup?'Already have an account? ':'Don’t have an account? ')+'<a class="inline-link" data-nav href="'+(signup?'/signin':'/signup')+next+'">'+(signup?'Sign in':'Sign up')+'</a></div></form><section class="stack-form reference-auth firebase-auth" data-firebase-auth hidden></section></section>';
 }
 function profile() {
  if(!state.user)return '<section class="page-heading"><h1>Profile</h1><p>Sign in to manage your account and watchlist.</p><a class="button" href="/signin" data-nav>Sign In</a></section>';
@@ -1254,10 +1254,29 @@ function systemStatus() {
 }
 const views = {'/':home,'/detect':()=>detectBox(),'/watch':()=>watch(),'/movies':()=>watch('movie'),'/tv-shows':()=>watch('tv'),'/genres':genres,'/live':live,'/sports':live,'/library':library,'/watchlist':library,'/plans':()=>pricing(),'/pricing':referencePricing,'/profile':()=>'<section class="page-heading"><button class="button" data-action="profile">Open account settings</button></section>','/signin':()=>authPage(),'/signup':()=>authPage(true),'/contact':contact,'/forgot-password':recovery,'/reset-password':recovery,'/verify-email':verifyEmail,'/recover':recovery,'/status':systemStatus};
 for (const path of Object.keys(info)) views[path]=()=>information(path);
+let firebaseConfigRequest;
+let lastFirebasePage;
 function render() {
   const path=route();
   if(!state.user && ['/watchlist','/profile'].includes(path))history.replaceState(null,'','/signin?redirect='+encodeURIComponent(path));
   endPreview({resumeHero:false}); renderChrome(); main.innerHTML = views[route()](); connectHeroPlayer(); syncHeroOverlays(); scheduleHero(); loadFreeMovies(); loadRegionalTrending();
+  const firebasePanel=main.querySelector('[data-firebase-auth]');
+  if(lastFirebasePage!==path||firebasePanel){
+    const pageChanged=lastFirebasePage!==path;
+    lastFirebasePage=path;
+    firebaseConfigRequest??=getJson('/api/auth/firebase/config').catch(()=>{firebaseConfigRequest=null;return {};});
+    void firebaseConfigRequest.then(async ({config})=>{
+      if(!config)return;
+      const {mountFirebaseAuth,recordFirebasePage}=await import('/firebase-web.js');
+      if(pageChanged&&route()===path)await recordFirebasePage(config,path);
+      if(!firebasePanel?.isConnected)return;
+      mountFirebaseAuth(firebasePanel,config,()=>{
+        const target=new URLSearchParams(location.search).get('redirect');
+        location.assign(['/admin','/watchlist'].includes(target)?target:target==='watch'?'/watch?free=1':'/profile');
+      });
+      firebasePanel.hidden=false;
+    }).catch(()=>{});
+  }
   if(path==='/'&&!homeFeedData){
     homeFeedData={};
     void getJson('/api/home-feed').then(data=>{

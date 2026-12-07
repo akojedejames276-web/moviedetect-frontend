@@ -781,3 +781,7 @@ body:has(#dialog[open]){overflow:hidden}
 .episode-playback label{display:grid;gap:4px;font-size:13px}
 .episode-playback input{width:76px}
 .episode-playback .button{margin:0}
+
+.firebase-auth[hidden],.firebase-auth [hidden]{display:none}
+.firebase-auth h2{margin:0}
+.firebase-auth .stack-form{width:100%;margin:0}

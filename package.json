@@ -3,6 +3,17 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "engines": {"node": "24.x"},
-  "scripts": {"start": "node --env-file-if-exists=.env server.js", "check": "node --check server.js && node --check public/app.js && node --check public/sw.js && node --check public/admin/dashboard.js"}
+  "engines": {
+    "node": "24.x"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env server.js",
+    "check": "node --check server.js && node --check public/app.js && node --check public/sw.js && node --check public/admin/dashboard.js && node --check scripts/firebase-web.js",
+    "build": "esbuild scripts/firebase-web.js --bundle --minify --format=esm --outfile=public/firebase-web.js",
+    "prestart": "npm run build"
+  },
+  "dependencies": {
+    "esbuild": "0.28.2",
+    "firebase": "13.4.0"
+  }
 }
