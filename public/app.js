@@ -1442,7 +1442,8 @@ function detail(id,{fromResults=false,scroll=0,focus=''}={}) {
     (archive?'<div class="watch-provider"><span>'+escape(archive.name)+'<small>Free · US listing</small></span></div>':'')+
     (official?'<div class="watch-provider"><span>'+escape(official.name)+'<small>Official provider · subscription may apply</small></span></div>':'')+
     (title.attribution?'<p>'+escape(title.attribution)+' <a class="inline-link" href="'+escape(title.licenseSource||'https://peach.blender.org/about/')+'" target="_blank" rel="noopener">License</a></p>':'')+
-    '<div class="regional-providers" data-watch-id="'+id+'"></div></div></details><section><h3>Ratings &amp; Reviews</h3>'+rating+'</section></aside></div>'+(similar.length?'<section class="detail-similar"><h3>Similar titles</h3>'+cards(similar)+'</section>':'')+
+    '<div class="regional-providers" data-watch-id="'+id+'"></div>'+
+    (title.type==='tv'&&capabilities.episodeListings?'<button type="button" class="button outline" data-action="episode-listings" data-value="'+escape(id)+'">Browse episode availability</button><div data-episode-listings aria-live="polite"></div>':'')+'</div></details><section><h3>Ratings &amp; Reviews</h3>'+rating+'</section></aside></div>'+(similar.length?'<section class="detail-similar"><h3>Similar titles</h3>'+cards(similar)+'</section>':'')+
     '<div class="detail-rails"><div data-title-recommendations>'+recommendationsRail(picks)+'</div>'+shelf('Trending Now',trending,null)+'</div></article>','detail');
   const finding=modal.querySelector('.title-playback-status');
   const country=state.country;
@@ -1503,6 +1504,9 @@ function openSharedTitle(){
 function providerLogo(url){
   return url?'<img class="watch-provider-logo" src="'+escape(url)+'" alt="" width="36" height="36" loading="lazy" referrerpolicy="no-referrer">':'';
 }
+function watchListingCredits(sources){
+  return [...new Set(sources.map(source=>source.listingProvider||'Watchmode'))].map(escape).join(' · ');
+}
 function resultProviderGroups(data,sources,market){
   const groups=new Map();
   for(const [method,names] of data.groups||[]){
@@ -1519,7 +1523,7 @@ function resultProviderGroups(data,sources,market){
       const label=providerLogo(provider.logo)+'<span>'+escape(provider.name)+'</span>';
       return '<li><div>'+label+'</div></li>';
     }).join('')+'</ul></section>').join('')+'</div><p class="provider-credit">Listings for '+escape(market)+
-    (data.groups?.length?' · JustWatch via TMDB':'')+(sources.length?' · Watchmode':'')+'</p>';
+    (data.groups?.length?' · JustWatch via TMDB':'')+(sources.length?' · '+watchListingCredits(sources):'')+'</p>';
 }
 const watchRequest=new WeakMap();
 async function loadWatchOptions(id,element=modal.querySelector('.regional-providers'),country=state.country){
@@ -1529,7 +1533,7 @@ async function loadWatchOptions(id,element=modal.querySelector('.regional-provid
   const isCurrent=()=>element.isConnected&&watchRequest.get(element)===request;
   element.textContent='Checking regional providers…';
   try{
-    const data=await getJson('/api/watch-options?'+new URLSearchParams({id,country}));
+    const data=await getJson('/api/watch-options?'+new URLSearchParams({id,country,language:state.language}));
     if(!isCurrent())return;
     const market=new Intl.DisplayNames(state.language,{type:'region'}).of(country);
     if(!data.available){element.textContent='No official provider listing for '+market+' in this catalog.';return;}
@@ -1538,7 +1542,7 @@ async function loadWatchOptions(id,element=modal.querySelector('.regional-provid
     const direct=sources.length?'<ul class="direct-watch-providers">'+sources.map(source=>
       '<li><div class="watch-provider">'+providerLogo(source.logo)+'<span>'+
         escape(source.name)+'<small>'+escape(source.method)+'</small></span></div></li>').join('')+
-      '</ul><small>Direct links provided by <a class="inline-link" href="https://www.watchmode.com/" target="_blank" rel="noopener">Watchmode</a>.</small>':'';
+      '</ul><small>Availability provided by '+watchListingCredits(sources)+'.</small>':'';
     const regional=data.tmdbLink||(data.groups?.length?data.link:null);
     const fallback=regional?'<ul>'+data.groups.map(([label,items])=>'<li><strong>'+escape(label)+'</strong><div class="provider-logo-list">'+items.map(name=>
       '<span>'+providerLogo(data.logos?.[name])+escape(name)+'</span>').join('')+'</div></li>').join('')+'</ul>'+
@@ -1944,6 +1948,23 @@ const actions = {
       const result=await post('/api/auth/verification/request');
       announce(result.verified?'Your email is already verified.':'Check your inbox for the verification link.');
     }catch(error){announce(error.message,true);}
+    finally{button.disabled=false;}
+  },
+  'episode-listings':async(id,button)=>{
+    const output=button.nextElementSibling;
+    output.textContent='Checking episode availability…';
+    button.disabled=true;
+    try{
+      const {seasons}=await getJson('/api/watch-options?'+new URLSearchParams({
+        id,country:state.country,language:state.language,granularity:'episode'
+      }));
+      const offers=sources=>[...new Set(sources.map(item=>item.name+' · '+item.method))].map(escape).join(', ');
+      output.innerHTML=seasons.length?seasons.map(season=>'<details><summary>'+escape(season.title||'Season')+'</summary>'+
+        (season.sources.length?'<p>'+offers(season.sources)+'</p>':'')+
+        '<ul>'+season.episodes.map(episode=>'<li><strong>'+escape(episode.title||'Episode')+'</strong><p>'+
+          (offers(episode.sources)||'No regional listing')+'</p></li>').join('')+'</ul></details>').join(''):
+        'No episode listings for this viewing region.';
+    }catch{output.textContent='Episode listings are temporarily unavailable.';}
     finally{button.disabled=false;}
   },
   profile:showProfile,
