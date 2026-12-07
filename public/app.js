@@ -414,20 +414,27 @@ function poster(title) { return artwork(title.poster || title.id); }
 function cards(items,{featured=false,upcoming=false}={}) {
   return '<div class="poster-grid">'+items.map(title=>{
     const saved=state.user?.saved.includes(title.id);
-    const preview=title.trailer?'<button type="button" class="card-play" data-action="card-preview" data-value="'+title.id+'">'+icon('play')+'<span>Play preview</span></button>'+
-      '<button type="button" class="icon-button card-mute" data-action="card-mute" aria-label="Unmute preview">'+icon('mute')+'</button>':'';
     const notify=upcoming?'<button type="button" class="button outline release-card-action" data-action="notify-title" data-value="'+title.id+'" aria-label="Notify Me about '+escape(title.title)+'">Notify Me</button>':'';
-    const tools='<div class="card-controls">'+(upcoming?'':preview)+notify+
+    const tools='<div class="card-controls">'+previewControls(title.trailer,title.id)+notify+
       '<button type="button" class="icon-button" data-action="card-save" data-value="'+title.id+'" aria-label="'+(saved?'Remove ':'Add ')+title.title+(saved?' from watchlist':' to watchlist')+'">'+icon(saved?'check':'plus')+'</button></div>';
     const date=upcoming?releaseDateLabel(releaseDate(title)):title.year;
     const label='Details for '+title.title;
-    return posterCard(title,poster(title),
+    return posterCard({...title,lookupPreviewId:title.id},poster(title),
       '<button type="button" class="card-open" data-action="title" data-value="'+title.id+'" aria-label="'+escape(label)+'"></button>',
       tools,date,featured);
   }).join('')+'</div>';
 }
+const validPreview=id=>typeof id==='string'&&/^[A-Za-z0-9_-]{11}$/.test(id);
+function previewControls(id,lookupId){
+  return validPreview(id)||lookupId?'<button type="button" class="card-play" data-action="card-preview">'+icon('play')+'<span>Play preview</span></button>'+
+    '<button type="button" class="icon-button card-mute" data-action="card-mute" aria-label="Unmute preview">'+icon('mute')+'</button>':'';
+}
+function previewAttributes(id,title,lookupId){
+  return validPreview(id)||lookupId?' data-preview-id="'+(validPreview(id)?id:'')+'" data-preview-title="'+escape(title)+'"'+
+    (lookupId?' data-preview-lookup="'+escape(lookupId)+'"':''):'';
+}
 function posterCard(title,art,open,controls,date=title.year,featured=false){
-  return '<article class="rail-card"'+(title.id?' data-title="'+escape(title.id)+'"':'')+(featured?' data-featured':'')+
+  return '<article class="rail-card"'+(title.id?' data-title="'+escape(title.id)+'"':'')+(featured?' data-featured':'')+previewAttributes(title.trailer,title.title,title.lookupPreviewId)+
     '><img src="'+escape(art)+'" alt="" loading="lazy"><div class="card-video"></div>'+open+
     '<span class="preview-state" aria-hidden="true"></span><div class="card-caption"><strong>'+escape(title.title)+'</strong><div><span>'+escape(date)+'</span>'+
     (title.rating?'<span class="card-rating"><b aria-hidden="true">★</b> '+escape(title.rating)+'</span>':'')+'</div></div>'+controls+'</article>';
@@ -436,7 +443,7 @@ function updatePreview() {
   if(!inlinePreview) return;
   const {card,playing,muted,loaded,failed}=inlinePreview;
   card.classList.toggle('preview-visible',loaded && playing && !failed);
-  const toggle=card.querySelector('.card-play');
+  const toggle=card.querySelector('[data-action="card-preview"]');
   toggle.innerHTML=icon(playing?'pause':'play')+'<span>'+(playing?'Pause':'Play')+'</span>';
   const sound=card.querySelector('.card-mute');
   sound.innerHTML=icon(muted?'mute':'volume');
@@ -456,20 +463,53 @@ function receivePreviewEvent(payload) {
   updatePreview();
 }
 function endPreview({resumeHero=true}={}) {
+  if(previewLookup){
+    previewLookup.card.querySelector('.preview-state').textContent='';
+    previewLookup=null;
+  }
   if(!inlinePreview) return;
   const {card,player,loadTimer}=inlinePreview;
   clearTimeout(loadTimer);
   inlinePreview=null;
   player.remove();
   card.classList.remove('preview-active','preview-visible');
-  card.querySelector('.card-play').innerHTML=icon('play')+'<span>Play preview</span>';
+  card.querySelector('[data-action="card-preview"]').innerHTML=icon('play')+'<span>Play preview</span>';
   card.querySelector('.preview-state').textContent='';
   if(resumeHero && heroPlayback.playing && !dialog.open && !document.hidden) heroCommand('playVideo');
   scheduleHero();
 }
+let previewLookup=null;
+async function requestPreview(card,{hover=false,mute=false}={}){
+  if(validPreview(card.dataset.previewId)){
+    startPreview(card);
+    if(mute&&inlinePreview?.card===card)togglePreviewAudio(card);
+    return;
+  }
+  const id=card.dataset.previewLookup;
+  if(!id||previewLookup?.card===card)return;
+  endPreview();
+  const slot=card.querySelector('.preview-state');
+  const request={card};
+  previewLookup=request;
+  slot.textContent='Finding preview…';
+  const result=await getJson('/api/title-preview?'+new URLSearchParams({id})).catch(()=>null);
+  if(previewLookup!==request)return;
+  previewLookup=null;
+  if(!card.isConnected||(hover&&!card.matches(':hover'))||(dialog.open&&!dialog.contains(card))){
+    slot.textContent='';
+    return;
+  }
+  if(!validPreview(result?.trailer)){
+    slot.textContent='Preview unavailable';
+    return;
+  }
+  card.dataset.previewId=result.trailer;
+  startPreview(card);
+  if(mute&&inlinePreview?.card===card)togglePreviewAudio(card);
+}
 function startPreview(card) {
-  const title=titleById(card.dataset.title);
-  if(!title?.trailer || inlinePreview?.card===card) return;
+  const title={title:card.dataset.previewTitle,trailer:card.dataset.previewId};
+  if(!validPreview(title.trailer) || inlinePreview?.card===card) return;
   endPreview({resumeHero:false});
   heroCommand('pauseVideo');
   const player=document.createElement('iframe');
@@ -477,7 +517,10 @@ function startPreview(card) {
   player.tabIndex=-1;
   player.allow='autoplay; encrypted-media';
   player.referrerPolicy='strict-origin-when-cross-origin';
-  player.addEventListener('load',()=>player.contentWindow?.postMessage(JSON.stringify({event:'listening',id:'card-'+title.id}),playerOrigin),{once:true});
+  player.addEventListener('load',()=>player.contentWindow?.postMessage(JSON.stringify({event:'listening',id:'card-'+title.trailer}),playerOrigin),{once:true});
+  player.addEventListener('error',()=>{
+    if(inlinePreview?.player===player){inlinePreview.failed=true;updatePreview();}
+  },{once:true});
   inlinePreview={card,player,playing:true,muted:true,loaded:false,failed:false,loadTimer:setTimeout(()=>{
     if(inlinePreview?.player===player && !inlinePreview.loaded){inlinePreview.failed=true;updatePreview();}
   },8500)};
@@ -488,14 +531,14 @@ function startPreview(card) {
   updatePreview();
 }
 function togglePreview(card) {
-  if(inlinePreview?.card!==card) return startPreview(card);
+  if(inlinePreview?.card!==card)return requestPreview(card);
   if(inlinePreview.failed){endPreview({resumeHero:false});return startPreview(card);}
   inlinePreview.playing=!inlinePreview.playing;
   playerCommand(inlinePreview.player,inlinePreview.playing?'playVideo':'pauseVideo');
   updatePreview();
 }
 function togglePreviewAudio(card) {
-  if(inlinePreview?.card!==card) startPreview(card);
+  if(inlinePreview?.card!==card)return requestPreview(card,{mute:true});
   if(!inlinePreview || inlinePreview.card!==card) return;
   inlinePreview.muted=!inlinePreview.muted;
   playerCommand(inlinePreview.player,inlinePreview.muted?'mute':'unMute');
@@ -648,10 +691,15 @@ function homeFeatures() {
   ];
   return '<section class="section home-features"><div class="reference-intro"><h2>Powered by Advanced AI</h2><p>Explore the ways MovieDetect can use your clues.</p></div><div class="feature-grid">'+features.map(([glyph,title,body])=>'<article><span>'+icon(glyph)+'</span><h3>'+title+'</h3><p>'+body+'</p></article>').join('')+'</div><a href="/features" class="button outline" data-nav>Explore All Features '+icon('arrow')+'</a></section>';
 }
+function eventPreviewCard(event,content){
+  return '<article class="event-card"'+previewAttributes(event.previewVideoId,event.title)+'>'+content+
+    (validPreview(event.previewVideoId)?'<div class="card-video"></div><span class="preview-state" aria-hidden="true"></span>'+
+      '<div class="event-preview-controls">'+previewControls(event.previewVideoId)+'</div>':'')+'</article>';
+}
 function homeEvents(){
   const live=events.filter(item=>!item.sample&&item.status==='Live Now');
   return '<section class="home-events"><div class="section"><div class="section-head"><div><h2>Live &amp; Free Events</h2><p>Public streams play here when available. Other events open with their official provider.</p></div><a href="/sports" data-nav>View All Events '+icon('arrow')+'</a></div>'+
-    (live.length?'<div class="event-grid">'+live.slice(0,4).map(event=>'<article class="event-card"><h3>'+escape(event.title)+'</h3><button class="button" data-action="'+(event.playable?'stream-event':'event')+'" data-value="'+event.id+'">'+(event.playable?'Watch live':'Event details')+'</button></article>').join('')+'</div>':'<div class="events-empty"><strong>No public live events available</strong><p>Browse the schedule for upcoming events.</p></div>')+
+    (live.length?'<div class="event-grid">'+live.slice(0,4).map(event=>eventPreviewCard(event,'<h3>'+escape(event.title)+'</h3><button class="button" data-action="'+(event.playable?'stream-event':'event')+'" data-value="'+event.id+'">'+(event.playable?'Watch live':'Event details')+'</button>')).join('')+'</div>':'<div class="events-empty"><strong>No public live events available</strong><p>Browse the schedule for upcoming events.</p></div>')+
     '<div class="event-shortcuts">'+['Football','Basketball','Baseball','Soccer','Tennis','Golf','Hockey','Boxing'].map(category=>'<a href="/sports?category='+category+'" data-nav><span aria-hidden="true"></span>'+category+'</a>').join('')+'</div></div></section>';
 }
 const freeMoviesByRegion=new Map();
@@ -686,8 +734,9 @@ function freeMovieCard(item){
   const control=(className,content)=>item.kind==='in-app'?
     '<button type="button" class="'+className+'"'+props+' aria-label="'+escape(label)+'">'+content+'</button>':
     '<a class="'+className+'"'+props+' aria-label="'+escape(label)+'">'+content+'</a>';
-  return posterCard(item,art,control('card-open',''),'<div class="card-controls">'+
-    control('card-play',icon('play')+'<span>Watch Now</span>')+'</div>');
+  const entry={...item,trailer:item.trailer||known?.trailer,lookupPreviewId:known?.id};
+  return posterCard(entry,art,control('card-open',''),'<div class="card-controls">'+
+    (validPreview(entry.trailer)||entry.lookupPreviewId?previewControls(entry.trailer,entry.lookupPreviewId):control('card-play',icon('play')+'<span>Watch Now</span>'))+'</div>');
 }
 function freeMoviesPage(country,page=1,scope='all'){
   const key=country+':'+scope+':'+page;
@@ -808,7 +857,7 @@ function live() {
   const selected=events.filter(event=>(category==='All'||event.type===category||category==='Soccer'&&event.type==='Football')&&event.status===state.eventStatus);
   return '<section class="page-heading"><h1>Live &amp; Sports Events</h1><p>Football, concerts, and awards. All times are local to you.</p></section><section class="section live-stage"><div class="live-screen">'+icon('play')+'<strong>No stream selected</strong><p>Choose a live event or replay from the schedule below.</p></div><aside><h2>Selected Event</h2><p>'+(liveEvents.length?'Select an event to see viewing options.':'Public streams are unavailable. The schedule below shows sample events.')+'</p></aside></section><section class="section"><div class="tabs">'+['Live Now','Upcoming','Replays'].map(status=>'<button data-action="status" data-value="'+status+'" aria-pressed="'+(state.eventStatus===status)+'">'+status+'</button>').join('')+'</div>'+
     '<div class="tabs secondary">'+['All','Football','Concerts','Awards'].map(type=>'<button data-action="category" data-value="'+type+'" aria-pressed="'+(category===type)+'">'+type+'</button>').join('')+'</div>'+
-    (selected.length?'<div class="event-grid">'+selected.map(event=>'<article class="event-card"><div class="event-icon">'+icon(event.icon)+'</div><small>'+(event.sample?'Sample event · ':'')+event.type+'</small><h2>'+escape(event.title)+'</h2><p>'+eventDate(event)+'</p><button class="button outline" data-action="'+(event.playable?'stream-event':'event')+'" data-value="'+event.id+'">'+(event.playable?(event.status==='Live Now'?'Watch live':'Watch replay'):'Event details')+'</button></article>').join('')+'</div>':
+    (selected.length?'<div class="event-grid">'+selected.map(event=>eventPreviewCard(event,'<div class="event-icon">'+icon(event.icon)+'</div><small>'+(event.sample?'Sample event · ':'')+event.type+'</small><h2>'+escape(event.title)+'</h2><p>'+eventDate(event)+'</p><button class="button outline" data-action="'+(event.playable?'stream-event':'event')+'" data-value="'+event.id+'">'+(event.playable?(event.status==='Live Now'?'Watch live':'Watch replay'):'Event details')+'</button>')).join('')+'</div>':
     '<p class="empty">No '+(state.eventStatus==='Replays'?'replays':state.eventStatus==='Live Now'?'live events':'upcoming events')+' in this category.</p>')+'</section>';
 }
 function library() {
@@ -1610,8 +1659,8 @@ const actions = {
     document.querySelector('[data-action="hero-play"]')?.focus({preventScroll:true});
   },
   'hero-play':toggleHeroPlayback, 'hero-mute':toggleHeroAudio, 'hero-expand':expandHero,
-  'card-preview':(_,button)=>togglePreview(button.closest('.rail-card')),
-  'card-mute':(_,button)=>togglePreviewAudio(button.closest('.rail-card')),
+  'card-preview':(_,button)=>togglePreview(button.closest('[data-preview-id]')),
+  'card-mute':(_,button)=>togglePreviewAudio(button.closest('[data-preview-id]')),
   'card-save':async(id,button)=>{
     if(!state.user){announce('Sign in to add this title to your watchlist.',true);return;}
     button.disabled=true;
@@ -1664,20 +1713,21 @@ document.addEventListener('click',event=>{
   if(button && Object.hasOwn(actions,button.dataset.action)) actions[button.dataset.action](button.dataset.value,button);
 });
 let hoverTimer;
-main.addEventListener('pointerover',event=>{
-  const card=event.target.closest('.rail-card');
-  if(!card || !card.querySelector('[data-action="card-preview"]') || card.contains(event.relatedTarget) || event.pointerType!=='mouse' || reducedMotion.matches || dialog.open) return;
+document.addEventListener('pointerover',event=>{
+  const card=event.target.closest('[data-preview-id]');
+  if(!card || !card.querySelector('[data-action="card-preview"]') || card.contains(event.relatedTarget) || event.pointerType!=='mouse' || reducedMotion.matches || (dialog.open&&!dialog.contains(card))) return;
   clearTimeout(hoverTimer);
-  hoverTimer=setTimeout(()=>{if(card.isConnected && !dialog.open) startPreview(card);},350);
+  hoverTimer=setTimeout(()=>{if(card.isConnected&&card.matches(':hover')&&(!dialog.open||dialog.contains(card)))void requestPreview(card,{hover:true});},350);
 });
-main.addEventListener('pointerout',event=>{
-  const card=event.target.closest('.rail-card');
+document.addEventListener('pointerout',event=>{
+  const card=event.target.closest('[data-preview-id]');
   if(!card || card.contains(event.relatedTarget) || event.pointerType!=='mouse') return;
   clearTimeout(hoverTimer);
-  if(inlinePreview?.card===card) endPreview();
+  if(inlinePreview?.card===card||previewLookup?.card===card)endPreview();
+  else card.querySelector('.preview-state').textContent='';
 });
-main.addEventListener('focusout',event=>{
-  const card=event.target.closest('.rail-card');
+document.addEventListener('focusout',event=>{
+  const card=event.target.closest('[data-preview-id]');
   if(card && !card.contains(event.relatedTarget) && !card.matches(':hover') && inlinePreview?.card===card) endPreview();
 });
 dialog.addEventListener('cancel',event=>{
@@ -1685,6 +1735,7 @@ dialog.addEventListener('cancel',event=>{
 });
 dialog.addEventListener('close',()=>{
   if(dialog.open)return;
+  if(dialog.contains(inlinePreview?.card)||dialog.contains(previewLookup?.card))endPreview();
   resultReturn=null;detailReturn=null;
   document.querySelector('#panel-notice').textContent='';
   delete dialog.dataset.panel;
@@ -1704,7 +1755,10 @@ dialog.addEventListener('close',()=>{
   } else if(heroPlayback.playing) heroCommand('playVideo');
   scheduleHero();
 });
-document.addEventListener('visibilitychange',scheduleHero);
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden){clearTimeout(hoverTimer);endPreview({resumeHero:false});}
+  scheduleHero();
+});
 window.addEventListener('popstate',()=>{
   if(dialog.open)dialog.close();
   render();
