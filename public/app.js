@@ -232,7 +232,7 @@ async function saveEventReminder(id,button){
   }catch(error){announce(error.message,true);}
   finally{button.disabled=false;}
 }
-async function searchClue(clue,previous='',assistantForm=null){
+async function findClueMatches(clue,previous=''){
   const combined=previous?(previous.slice(0,Math.max(0,999-clue.length))+' '+clue).trim():clue;
   let result;
   try{
@@ -244,15 +244,11 @@ async function searchClue(clue,previous='',assistantForm=null){
     if(!(error instanceof TypeError))throw error;
     result={results:matchCatalog(combined,titles),engine:'offline-catalog'};
   }
-  if(assistantForm){
-    if(!dialog.open||!assistantForm.isConnected)return;
-    const count=result.results.length;
-    assistantMessages.push({clue,reply:(count?'Found '+count+' '+(count===1?'match.':'matches.'):'No catalog matches yet.')+
-      (result.followUp?' '+result.followUp:'')});
-  }else{
-    assistantMessages=[];
-  }
-  applyTextResult(combined,result,Boolean(assistantForm));
+  return {combined,result};
+}
+async function searchClue(clue){
+  const {result}=await findClueMatches(clue);
+  applyTextResult(clue,result);
 }
 async function refreshLiveEvents(){
   if(!['/','/live','/sports','/library','/watchlist'].includes(route())||state.offline)return;
@@ -545,6 +541,8 @@ function togglePreviewAudio(card) {
   updatePreview();
 }
 let assistantMessages=[];
+let assistantQuery='';
+let assistantFromResults=false;
 let resultReturn=null;
 let detailReturn=null;
 const savedTitle=id=>(state.user?.saved||state.saved).includes(id);
@@ -573,7 +571,7 @@ function resultWatchPanel(title){
     viewLink+(capabilities.watchProviders?'<div class="regional-providers" aria-live="polite"></div>':
       '<p class="subtle">Regional provider listings are currently unavailable.</p>')+'</section>';
 }
-function showResults({scroll=0,focusAction='',focusId='',withAssistant=false}={}){
+function showResults({scroll=0,focusAction='',focusId=''}={}){
   const [best,...alternatives]=state.matches||[];
   const count=state.matches?.length||0;
   const summary='Found '+count+' '+(count===1?'match':'matches')+(state.clue?' for “'+escape(state.clue)+'”':'');
@@ -595,7 +593,7 @@ function showResults({scroll=0,focusAction='',focusId='',withAssistant=false}={}
     '<p class="empty" role="status">No match in the catalog. Try a more distinctive clue.</p>';
   const results='<section id="results" class="result-screen" tabindex="-1"><header><h2>Search Results</h2><p>'+summary+'</p></header>'+
     bestCard+refinement+resultCards+'</section>';
-  show(withAssistant?'<div class="assistant-results">'+assistantPanel()+results+'</div>':results,'results');
+  show(results,'results');
   const watchPanel=modal.querySelector('.result-watch');
   if(watchPanel&&capabilities.watchProviders){
     const market=watchPanel.querySelector('select');
@@ -605,16 +603,12 @@ function showResults({scroll=0,focusAction='',focusId='',withAssistant=false}={}
     market.addEventListener('change',load);
     load();
   }
-  if(withAssistant){
-    focusAssistant();
-    if(!focusAction)return;
-  }
   const target=focusAction&&modal.querySelector('[data-action="'+CSS.escape(focusAction)+'"]'+(focusId?'[data-value="'+CSS.escape(focusId)+'"]':''));
   (target||modal.querySelector('#results')).focus({preventScroll:true});
   dialog.scrollTop=scroll;
 }
 function openResultView(id,button){
-  resultReturn={scroll:dialog.scrollTop,focusAction:button.dataset.action,focusId:id,withAssistant:Boolean(modal.querySelector('.assistant-results'))};
+  resultReturn={scroll:dialog.scrollTop,focusAction:button.dataset.action,focusId:id};
   detail(id,{fromResults:true});
 }
 function watchlistButton(id,action='save'){
@@ -1171,7 +1165,7 @@ function shareMenu(title){
 function feedback(id){
   const title=titleById(id);
   if(!title)return;
-  detailReturn={id,fromResults:Boolean(resultReturn),scroll:dialog.scrollTop,focus:'title-feedback'};
+  detailReturn={id,fromResults:Boolean(resultReturn&&!resultReturn.chat),scroll:dialog.scrollTop,focus:'title-feedback'};
   show('<h2>Feedback</h2><p>'+escape(title.title)+'</p>'+
     '<form id="title-feedback-form" data-title="'+id+'"><label>What should we improve?<select name="category" required><option value="match">Match accuracy</option><option value="watch">Viewing information</option><option value="other">Other</option></select></label>'+
     '<label>Details<textarea name="message" rows="4" required maxlength="500"></textarea></label><p class="form-status" role="status"></p><button type="submit" class="button">Send feedback</button></form>','feedback');
@@ -1259,7 +1253,7 @@ function playInlineTrailer(id){
   dialog.scrollTop=0;
 }
 function detailPlayback(id,kind,button){
-  detailReturn={id,fromResults:Boolean(resultReturn),scroll:dialog.scrollTop,focus:button.dataset.action};
+  detailReturn={id,fromResults:Boolean(resultReturn&&!resultReturn.chat),scroll:dialog.scrollTop,focus:button.dataset.action};
   if(kind==='sample')play();else void openStream('title',id);
 }
 function closePanel(){
@@ -1270,7 +1264,7 @@ function closePanel(){
   }else if(resultReturn && dialog.dataset.panel!=='results'){
     const origin=resultReturn;
     resultReturn=null;
-    showResults(origin);
+    if(origin.chat)showAssistant(origin.focusId);else showResults(origin);
   }else dialog.close();
 }
 function openSharedTitle(){
@@ -1471,24 +1465,82 @@ async function payMembership(payload,button) {
   finally{if(button)button.disabled=false;}
 }
 function toggle(collection,id) { return collection.includes(id)?collection.filter(item=>item!==id):[...collection,id]; }
-function assistantPanel(){
-  const messages=assistantMessages.map(({clue,reply})=>'<p class="assistant-clue"><strong>You</strong> '+escape(clue)+'</p>'+
-    '<p><strong>Assistant</strong> '+escape(reply)+'</p>').join('');
-  return '<section class="assistant-panel" aria-label="AI Search Assistant"><h2>AI Search Assistant</h2><p>'+
-    (capabilities.ai?'Describe what you remember. MovieDetect searches for matches in the catalog.':
-      'Catalog search is available. AI responses require an OpenAI connection.')+'</p><div class="assistant-messages" role="log" aria-label="Conversation">'+messages+
-    '</div><form id="assistant-form"><label>Add a clue<input name="clue" maxlength="700" required placeholder="A scene, actor, or line you remember"></label>'+
-    '<p role="status" class="form-status"></p><button type="submit" class="button">Send</button></form></section>';
+const starterClues=['A man chooses between a red pill and a blue pill','A desert planet with giant sandworms'];
+function assistantBubble(role,message,results=[]){
+  const cards=results.slice(0,3).filter(match=>titleById(match.id)).map(match=>
+    '<button class="chat-match" type="button" data-action="chat-title" data-value="'+escape(match.id)+'">'+
+    '<img src="'+escape(poster(match))+'" alt="" loading="lazy"><span><strong>'+escape(match.title)+'</strong><small>'+escape(match.year)+'</small></span>'+
+    icon('right')+'</button>').join('');
+  return '<div class="chat-turn chat-'+role+'"><span class="chat-speaker">'+(role==='user'?'You':'MovieDetect')+'</span>'+
+    '<div class="chat-bubble">'+escape(message)+(cards?'<div class="chat-matches">'+cards+'</div>':'')+'</div></div>';
 }
-function focusAssistant(){
-  const log=modal.querySelector('.assistant-messages');
+function assistantReply(data){
+  const count=data.results.length;
+  const intro=count?'I found '+count+' possible '+(count===1?'match.':'matches.'):'I couldn’t find a close match yet.';
+  return intro+' '+(data.followUp||'Tell me another detail if you’d like to narrow it down.');
+}
+function assistantTranscript(){
+  return assistantBubble('bot','Hi! Tell me a scene, actor, or line you remember, and I’ll help you find the movie or show.')+
+    assistantMessages.map(({clue,reply,results})=>assistantBubble('user',clue)+assistantBubble('bot',reply,results)).join('');
+}
+function assistantPanel(){
+  const suggestions=assistantMessages.length?'':'<div class="chat-starters">'+starterClues.map(clue=>
+    '<button type="button" class="button outline" data-action="chat-starter" data-value="'+escape(clue)+'">'+escape(clue)+'</button>').join('')+'</div>';
+  return '<section class="assistant-panel" aria-label="AI Search Assistant"><header class="chat-header">'+
+    '<div><h2>AI Search Assistant</h2><p>Movie and TV discovery</p></div></header>'+
+    '<div class="chat-toolbar">'+(assistantFromResults?'<button type="button" class="plain" data-action="chat-results">Back to results</button>':'')+
+    '<button type="button" class="plain" data-action="chat-reset">New chat</button></div>'+
+    '<div class="assistant-messages" role="log" aria-label="Conversation" tabindex="0">'+assistantTranscript()+'</div>'+suggestions+
+    '<form id="assistant-form"><label class="sr-only" for="assistant-clue">Message MovieDetect</label>'+
+    '<div class="chat-composer"><input id="assistant-clue" name="clue" maxlength="700" required autocomplete="off" placeholder="Message MovieDetect…">'+
+    '<button type="submit" class="button">Send</button></div><p role="status" class="form-status"></p></form></section>';
+}
+function scrollChat(log){
   log.scrollTop=log.scrollHeight;
-  modal.querySelector('#assistant-form input').focus({preventScroll:true});
+}
+function showAssistant(focusId=''){
+  show(assistantPanel(),'assistant');
+  scrollChat(modal.querySelector('.assistant-messages'));
+  const target=focusId&&[...modal.querySelectorAll('[data-action="chat-title"]')].reverse().find(button=>button.dataset.value===focusId);
+  (target||modal.querySelector('#assistant-clue')).focus({preventScroll:true});
 }
 function assistant(){
+  assistantFromResults=false;
   assistantMessages=[];
-  show(assistantPanel(),'assistant');
-  focusAssistant();
+  assistantQuery='';
+  showAssistant();
+}
+function refineWithAssistant(){
+  assistantFromResults=true;
+  assistantQuery=state.clue||'';
+  assistantMessages=assistantQuery?[{clue:assistantQuery,reply:assistantReply({results:state.matches||[],followUp:state.followUp}),results:state.matches||[]}]:[];
+  showAssistant();
+}
+async function sendAssistantMessage(clue,form){
+  const log=modal.querySelector('.assistant-messages');
+  const input=form.querySelector('input');
+  const status=form.querySelector('.form-status');
+  input.value='';
+  modal.querySelector('.chat-starters')?.remove();
+  log.insertAdjacentHTML('beforeend',assistantBubble('user',clue));
+  status.textContent='MovieDetect is searching…';
+  scrollChat(log);
+  try{
+    const {combined,result}=await findClueMatches(clue,assistantQuery);
+    if(!form.isConnected||!dialog.open)return;
+    assistantQuery=combined;
+    const reply=assistantReply(result);
+    assistantMessages.push({clue,reply,results:result.results});
+    log.insertAdjacentHTML('beforeend',assistantBubble('bot',reply,result.results));
+    status.textContent='';
+  }catch(error){
+    if(!form.isConnected||!dialog.open)return;
+    log.lastElementChild.remove();
+    input.value=clue;
+    status.textContent=error.message||'Search failed. Try again.';
+  }
+  scrollChat(log);
+  input.focus({preventScroll:true});
 }
 function trailer(id) {
  const title=titleById(id);
@@ -1520,8 +1572,8 @@ async function saveTitle(id,button) {
  }catch(error){announce(error.message,true);}
  finally{button.disabled=false;}
 }
-function applyTextResult(clue,data,withAssistant=false){
-  if(!withAssistant)resultMarket='';
+function applyTextResult(clue,data){
+  resultMarket='';
   state.clue=clue;
   state.matches=data.results;
   state.followUp=data.followUp||'';
@@ -1530,7 +1582,7 @@ function applyTextResult(clue,data,withAssistant=false){
   resultReturn=null;detailReturn=null;
   const field=document.querySelector('#clue');
   if(field && clue)field.value=clue;
-  showResults({withAssistant});
+  showResults();
 }
 function useMode(value){
   const name=modes[Number(value)];
@@ -1678,7 +1730,15 @@ const actions = {
   filter:value=>{ state.filter=value; const url=new URL(location.href); if(url.searchParams.has('genre')) {url.searchParams.delete('genre');history.replaceState(null,'',url);} render(); }, category:value=>{ state.category=value; const url=new URL(location.href);url.searchParams.delete('category');history.replaceState(null,'',url);render(); }, status:value=>{ state.eventStatus=value; render(); },
   save:saveTitle,'result-save':saveTitle,
   'result-title':openResultView,'result-info':openResultView,'result-watch':openResultView,
-  'result-refine':()=>showResults({withAssistant:true}),
+  'result-refine':refineWithAssistant,
+  'chat-reset':assistant,
+  'chat-results':()=>showResults({focusAction:'result-refine'}),
+  'chat-title':id=>{resultReturn={chat:true,focusId:id};detail(id);},
+  'chat-starter':clue=>{
+    const form=modal.querySelector('#assistant-form');
+    form.elements.clue.value=clue;
+    form.requestSubmit();
+  },
   'official-watch':()=>{
     const options=modal.querySelector('.watch-options-dropdown');
     if(!options)return;
@@ -1930,8 +1990,7 @@ document.addEventListener('submit',async event=>{
     } else {
      const clue=payload.clue.trim();
      if(!clue)throw new Error('Enter a clue to get started.');
-     status.textContent='Searching…';
-     await searchClue(clue,dialog.dataset.panel==='results'?state.clue:'',form);
+     await sendAssistantMessage(clue,form);
     }
    } catch(error){status.textContent=error.message;} finally{button.disabled=false;}
    return;
