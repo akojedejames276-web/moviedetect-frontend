@@ -1194,7 +1194,8 @@ function detail(id,{fromResults=false,scroll=0,focus=''}={}) {
   const action=canPlay?'<button type="button" class="button" data-action="detail-stream" data-value="'+id+'">'+icon('play')+' '+(resume?'Resume':title.openFilm?'Watch full film free':'Watch now')+'</button>':
     archive?'<a class="button"'+freeProviderAttributes(archive.url)+'>'+icon('play')+' Watch on '+escape(archive.name)+'</a>':
     title.sample?'<button type="button" class="button" data-action="detail-sample" data-value="'+id+'">'+icon('play')+' '+(resume?'Resume sample':t('Watch the sample'))+'</button>':
-    (capabilities.watchProviders||official?'<button type="button" class="button" data-action="official-watch">Find where to watch</button>':'')+
+    (capabilities.watchProviders||capabilities.finderReady?'<button type="button" class="button" data-action="detail-stream" data-value="'+id+'">'+icon('play')+' Watch Now</button>':
+      official?'<button type="button" class="button" data-action="official-watch">Find where to watch</button>':'')+
     (title.trailer?'<button type="button" class="button outline" data-action="inline-trailer" data-value="'+id+'">'+icon('play')+' Play Trailer</button>':'');
   const bannerTrailer=title.trailer?'<button type="button" aria-label="Play trailer for '+escape(title.title)+'" class="banner-trailer-play" data-action="inline-trailer" data-value="'+id+'">'+icon('play')+'</button>':'';
   const rating=title.rating?'<div class="catalog-rating"><span>Catalog rating</span><strong><b aria-hidden="true">★</b> '+title.rating+'/10</strong></div>':'<p>No catalog rating available.</p>';
@@ -1345,7 +1346,7 @@ async function openStream(kind,id) {
     '<img src="/icon.svg" alt="" width="52" height="52"><p>Finding a playback source…</p></div>');
   let slot=modal.firstElementChild;
   try {
-    const response=await fetch('/api/playback?'+new URLSearchParams({kind,id}));
+    const response=await fetch('/api/playback?'+new URLSearchParams({kind,id,country:state.country}));
     const data=await response.json();
     if(!dialog.open || modal.firstElementChild!==slot)return;
     if(response.status===401&&kind==='title'){
@@ -1355,6 +1356,13 @@ async function openStream(kind,id) {
     }
     if(response.status===403){
       show('<h2>'+escape(title)+'</h2><p>'+escape(data.error)+'</p><button type="button" data-action="plans" class="button">Explore plans</button>');
+      return;
+    }
+    if(response.status===404){
+      const offers=(data.offers||[]).map(offer=>'<a class="button outline"'+freeProviderAttributes(offer.url)+'>'+
+        'Watch on '+escape(offer.name)+'</a>').join('');
+      const directory=data.directory?'<a class="button outline"'+freeProviderAttributes(data.directory)+'>See regional free listings</a>':'';
+      show('<h2>'+escape(title)+'</h2><p role="status">'+escape(data.error)+'</p><div class="detail-actions">'+offers+directory+'</div>');
       return;
     }
     if(!response.ok)throw new Error(data.error);
