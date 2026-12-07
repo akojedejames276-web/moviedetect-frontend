@@ -604,6 +604,7 @@ function upcomingShows() {
   return shows.filter(title=>title.nextEpisode && title.nextEpisode>=today).sort((a,b)=>a.nextEpisode.localeCompare(b.nextEpisode));
 }
 function home() {
+  if(capabilities.playbackTrial)return detectBox()+freeMovieSection(true);
   const trending=trendingMovies;
   const byGenre=(...genres)=>movies.filter(title=>genres.includes(title.genre)&&!title.sample);
   const movieRows=[
@@ -652,20 +653,23 @@ const freeMoviesByRegion=new Map();
 function freeMovieSection(full=false,external=false){
   const label=full?'h1':'h2';
   const market=new Intl.DisplayNames(state.language,{type:'region'}).of(state.country)||state.country;
+  const trial=capabilities.playbackTrial;
   return '<section class="section free-movies'+(full?'':' home-shelf')+'"><div class="section-head"><div><'+label+'>'+(external?'Free on other services':'Watch Free')+'</'+label+'><p>'+escape(market)+'</p></div>'+
-    (full?'<div class="shelf-actions"><a data-nav href="/watch?free=1'+(external?'':'&amp;source=providers')+'">'+
+    (trial?'<button type="button" class="button outline" data-action="settings">Change viewing region</button>':full?'<div class="shelf-actions"><a data-nav href="/watch?free=1'+(external?'':'&amp;source=providers')+'">'+
       (external?'Watch in MovieDetect':'Browse free provider listings')+'</a><button type="button" class="button outline" data-action="settings">Change viewing region</button></div>':
       '<a data-nav href="/watch?free=1">View all '+icon('arrow')+'</a>')+'</div>'+
-    '<div data-free-movies="'+(full?'grid':'shelf')+'" data-free-scope="'+(external?'all':'in-app')+'"><p role="status">Checking free viewing options…</p></div></section>';
+    '<div data-free-movies="'+(full?'grid':'shelf')+'" data-free-scope="'+(trial?'trial':external?'all':'in-app')+'"><p role="status">Checking free viewing options…</p></div></section>';
 }
 function freeMovieCard(item){
+  const trial=capabilities.playbackTrial;
   const known=item.id&&titleById(item.id);
   const art=known?poster(known):item.poster||artwork('catalog-placeholder');
   const action=item.kind==='in-app'?
-    '<button type="button" class="button" data-action="stream-title" data-value="'+escape(item.id)+'">Watch here</button>':
-    '<a class="button outline" href="'+escape(item.url)+'" target="_blank" rel="noopener">Watch on '+escape(item.provider)+'</a>';
+    '<button type="button" class="button" data-action="stream-title" data-value="'+escape(item.id)+'">'+(trial?'Watch Now':'Watch here')+'</button>':
+    '<a class="button outline" href="'+escape(item.url)+'" target="_blank" rel="noopener">'+
+      (trial?'Watch Now on ':'Watch on ')+escape(item.provider)+'</a>';
   return '<article class="free-movie-card"><img src="'+escape(art)+'" alt="" loading="lazy" referrerpolicy="no-referrer">'+
-    '<div><h3>'+escape(item.title)+'</h3><p>'+item.year+' · '+(item.method==='With ads'?'Free with ads':'Free')+'</p>'+action+'</div></article>';
+    '<div><h3>'+escape(item.title)+'</h3><p>'+item.year+' · '+(item.method==='With ads'?'Free with ads':'Free')+'</p>'+(trial&&item.description?'<p>'+escape(item.description)+'</p>':'')+action+'</div></article>';
 }
 function freeMoviesPage(country,page=1,scope='all'){
   const key=country+':'+scope+':'+page;
@@ -681,17 +685,20 @@ function freeMoviesPage(country,page=1,scope='all'){
 function nextFreeMovies(page){
   return page?'<button type="button" class="button outline" data-action="more-free-movies" data-value="'+page+'">Load more movies</button>':'';
 }
+function listedFreeMovies(data,scope){
+  return scope==='trial'?data.movies:data.movies.filter(item=>scope==='in-app'?item.kind==='in-app':item.kind==='external');
+}
 function loadFreeMovies(){
   const section=main.querySelector('[data-free-movies]');
   if(!section)return;
   const scope=section.dataset.freeScope;
   void freeMoviesPage(state.country,1,scope).then(data=>{
     if(!section.isConnected)return;
-    const items=data.movies.filter(item=>scope==='in-app'?item.kind==='in-app':item.kind==='external');
+    const items=listedFreeMovies(data,scope);
     const shelf=section.dataset.freeMovies==='shelf';
     if(shelf&&items.length>1)section.previousElementSibling.insertAdjacentHTML('beforeend',railButtons());
     section.innerHTML=(items.length||data.nextPage&&!shelf?'<div class="poster-grid free-movie-grid">'+items.map(freeMovieCard).join('')+'</div>'+
-      (scope==='all'?'<small>Regional availability via <a href="https://www.watchmode.com/" target="_blank" rel="noopener">Watchmode</a>.</small>':''):
+      (scope!=='in-app'?'<small>Regional availability via <a href="https://www.watchmode.com/" target="_blank" rel="noopener">Watchmode</a>.</small>':''):
       '<p class="empty">No free viewing options are listed for this region.</p>')+
       (shelf?'':'<div class="more-free-movies">'+nextFreeMovies(data.nextPage)+'</div>');
   }).catch(()=>{
@@ -702,9 +709,9 @@ async function loadMoreFreeMovies(page,button){
   button.disabled=true;
   const section=button.closest('[data-free-movies]');
   try{
-    const data=await freeMoviesPage(state.country,page);
+    const data=await freeMoviesPage(state.country,page,section.dataset.freeScope);
     if(!section.isConnected)return;
-    const items=data.movies.filter(item=>item.kind==='external');
+    const items=listedFreeMovies(data,section.dataset.freeScope);
     section.querySelector('.free-movie-grid').insertAdjacentHTML('beforeend',items.map(freeMovieCard).join(''));
     button.parentElement.innerHTML=nextFreeMovies(data.nextPage);
     announce(items.length?items.length+' more free movies loaded.':'No verified free links on this page.');
@@ -712,6 +719,7 @@ async function loadMoreFreeMovies(page,button){
   finally{button.disabled=false;}
 }
 function watch(kind='all') {
+  if(capabilities.playbackTrial&&kind!=='tv')return freeMovieSection(true);
   const items=kind==='tv'?shows:kind==='movie'?movies:titles;
   const filters=['All',...[...new Set(items.flatMap(title=>title.genres||[title.genre]))].sort(),...(kind==='tv'?[]:['Playable sample'])];
   const active=filters.includes(state.filter)?state.filter:'All';
@@ -1267,6 +1275,7 @@ async function openStream(kind,id) {
     }
     if(!response.ok)throw new Error(data.error);
     const source=data.stream;
+    const trialLimit=data.trialLimitSeconds;
     if(source.type==='youtube'){
       const film=kind==='title'?titleById(id):null;
       const embed='https://www.youtube-nocookie.com/embed/'+source.id+'?'+new URLSearchParams({playsinline:'1',cc_lang_pref:state.language});
@@ -1281,6 +1290,9 @@ async function openStream(kind,id) {
       show('<h2>'+escape(title)+'</h2><a class="button" href="'+escape(source.url)+'" target="_blank" rel="noopener">Open official provider</a>');
       return;
     }
+    const film=kind==='title'?titleById(id):null;
+    const credit=film?.attribution&&film.licenseSource?'<p>'+escape(film.attribution)+' · <a class="inline-link" href="'+
+      escape(film.licenseSource)+'" target="_blank" rel="noopener">License and film credits</a></p>':'';
     const subtitles=source.subtitles||[];
     const tracks=subtitles.map(track=>'<track kind="'+escape(track.kind)+'" src="'+escape(track.url)+'" srclang="'+
       escape(track.language)+'" label="'+escape(track.label)+'">').join('');
@@ -1289,7 +1301,8 @@ async function openStream(kind,id) {
       '</select></label>':'';
     show('<h2>'+escape(title)+'</h2><video class="full-player" controls playsinline preload="metadata"'+
       (tracks?' crossorigin="anonymous"':'')+' aria-label="'+escape(title)+'">'+tracks+'</video>'+picker+
-      '<p class="form-status" role="status"></p>','stream');
+      (trialLimit?'<p class="subtle">Free trial includes the first 15 minutes of this film.</p>':'')+
+      '<p class="form-status" role="status"></p>'+credit,'stream');
     slot=modal.firstElementChild;
     const video=modal.querySelector('video');
     const status=modal.querySelector('.form-status');
@@ -1303,6 +1316,15 @@ async function openStream(kind,id) {
       });
     }
     if(kind==='title')trackPlayback(video,id);
+    if(trialLimit){
+      const enforceLimit=()=>{
+        if(video.currentTime<trialLimit)return;
+        video.pause();
+        if(video.currentTime>trialLimit)video.currentTime=trialLimit;
+        status.textContent='You reached the 15-minute MovieDetect trial limit.';
+      };
+      for(const event of ['timeupdate','seeking','play'])video.addEventListener(event,enforceLimit);
+    }
     video.addEventListener('error',()=>{status.textContent='Playback failed. Close this player and try again.';});
     if(source.type==='hls' && !video.canPlayType('application/vnd.apple.mpegurl')){
       const {default:Hls}=await import('/hls.mjs');
