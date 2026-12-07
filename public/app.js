@@ -1443,7 +1443,7 @@ function detail(id,{fromResults=false,scroll=0,focus=''}={}) {
     (official?'<div class="watch-provider"><span>'+escape(official.name)+'<small>Official provider · subscription may apply</small></span></div>':'')+
     (title.attribution?'<p>'+escape(title.attribution)+' <a class="inline-link" href="'+escape(title.licenseSource||'https://peach.blender.org/about/')+'" target="_blank" rel="noopener">License</a></p>':'')+
     '<div class="regional-providers" data-watch-id="'+id+'"></div>'+
-    (title.type==='tv'&&capabilities.episodeListings?'<button type="button" class="button outline" data-action="episode-listings" data-value="'+escape(id)+'">Browse episode availability</button><div data-episode-listings aria-live="polite"></div>':'')+'</div></details><section><h3>Ratings &amp; Reviews</h3>'+rating+'</section></aside></div>'+(similar.length?'<section class="detail-similar"><h3>Similar titles</h3>'+cards(similar)+'</section>':'')+
+    (title.type==='tv'&&capabilities.episodeListings?'<button type="button" class="button outline" data-action="episode-listings" data-value="'+escape(id)+'">Browse episode availability</button><div data-episode-listings aria-live="polite"></div>':'')+'</div></details><section><h3>Ratings &amp; Reviews</h3>'+rating+'<div data-omdb></div></section></aside></div>'+(similar.length?'<section class="detail-similar"><h3>Similar titles</h3>'+cards(similar)+'</section>':'')+
     '<div class="detail-rails"><div data-title-recommendations>'+recommendationsRail(picks)+'</div>'+shelf('Trending Now',trending,null)+'</div></article>','detail');
   const finding=modal.querySelector('.title-playback-status');
   const country=state.country;
@@ -1454,6 +1454,15 @@ function detail(id,{fromResults=false,scroll=0,focus=''}={}) {
     finding.textContent=messages[status]||messages.retry;
   });
   loadTitleRecommendations(id);
+  const metadataPanel=modal.querySelector('[data-omdb]');
+  if(capabilities.omdb&&metadataPanel)void getJson('/api/title-metadata?'+new URLSearchParams({id})).then(({metadata})=>{
+    if(!metadata||!metadataPanel.isConnected)return;
+    const details=[['Certification',metadata.certification],['Runtime',metadata.runtime],['Director',metadata.director],
+      ['Writer',metadata.writer],['Cast',metadata.cast],['Awards',metadata.awards]];
+    metadataPanel.innerHTML='<dl class="title-metadata">'+[...metadata.ratings.map(item=>[item.source,item.value]),...details]
+      .filter(([,value])=>value).map(([label,value])=>'<div><dt>'+escape(label)+'</dt><dd>'+escape(value)+'</dd></div>').join('')+
+      '</dl><small class="subtle">Ratings and credits via OMDb</small>';
+  }).catch(()=>{});
   if(focus)modal.querySelector('[data-action="'+CSS.escape(focus)+'"]')?.focus({preventScroll:true});
   dialog.scrollTop=scroll;
   if(capabilities.watchProviders){

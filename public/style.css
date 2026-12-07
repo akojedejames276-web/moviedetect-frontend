@@ -862,3 +862,8 @@ body:has(#dialog[open]){overflow:hidden}
 [data-theme="light"] .account-page .button.outline:hover{
   background:color-mix(in srgb,var(--teal) 9%,var(--panel));border-color:var(--teal);
 }
+
+.title-metadata{display:grid;gap:8px;margin:12px 0}
+.title-metadata>div{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:9px;border-top:1px solid var(--line);padding-top:8px;overflow-wrap:anywhere}
+.title-metadata dt{color:var(--muted)}
+.title-metadata dd{margin:0}
