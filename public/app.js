@@ -1600,8 +1600,8 @@ function eventDetail(id) {
   });
 }
 function stopStream(){streamPlayer?.destroy();streamPlayer=null;}
-async function openStream(kind,id,skip=[],episode={}) {
-  const resume=()=>openStream(kind,id,skip,episode);
+async function openStream(kind,id,skip=[],episode={},requestedSource='',switchedAt=null) {
+  const resume=()=>openStream(kind,id,skip,episode,requestedSource,switchedAt);
   if(kind!=='event'&&!requirePlaybackAccount(resume))return;
   const filmTitle=kind==='event'?events.find(event=>event.id===id)?.title:titleById(id)?.title;
   const title=kind==='episode'&&filmTitle?filmTitle+' · S'+episode.season+' E'+episode.episode:filmTitle;
@@ -1612,8 +1612,10 @@ async function openStream(kind,id,skip=[],episode={}) {
   let slot=modal.firstElementChild;
   const watchStarted=performance.now();
   try {
-    const progress=kind==='title'?Math.floor(resumePosition(id)):0;
-    const response=await fetch('/api/playback?'+new URLSearchParams({kind,id,country:state.country,skip:skip.join(','),progress,...episode}));
+    const progress=switchedAt??(kind==='title'?Math.floor(resumePosition(id)):0);
+    const params=new URLSearchParams({kind,id,country:state.country,skip:skip.join(','),progress,...episode});
+    if(requestedSource)params.set('source',requestedSource);
+    const response=await fetch('/api/playback?'+params);
     const data=await response.json();
     if(!dialog.open || modal.firstElementChild!==slot)return;
     if(response.status===401&&kind!=='event'){
@@ -1645,6 +1647,50 @@ async function openStream(kind,id,skip=[],episode={}) {
       void openStream(kind,id,[...skip,data.sourceKey],episode);
       return true;
     };
+    const addPlaybackControls=media=>{
+      const choices=data.sources||[];
+      if(!choices.length)return;
+      const current=choices.find(choice=>choice.key===data.sourceKey);
+      const label=choice=>{
+        const parts=[choice.provider,choice.qualityHeight?choice.qualityHeight+'p':'Quality varies'];
+        if(choice.rating)parts.push(choice.rating.average.toFixed(1)+'/5 ('+choice.rating.votes+')');
+        if(choice.subtitles)parts.push(choice.subtitles+' subtitle tracks');
+        return parts.join(' · ');
+      };
+      const controls=document.createElement('div');
+      controls.className='playback-options';
+      controls.innerHTML=(choices.length>1?'<label>Playback source<select data-select-source>'+
+        choices.map(choice=>'<option value="'+escape(choice.key)+'" '+(choice.key===data.sourceKey?'selected':'')+'>'+
+          escape(label(choice))+'</option>').join('')+'</select></label>':'<p>'+escape(label(current||choices[0]))+'</p>')+
+        (state.user?'<form data-rate-source><label>Rate this stream<select name="rating" required><option value="">Choose a rating</option>'+
+          [5,4,3,2,1].map(value=>'<option value="'+value+'" '+(current?.rating?.mine===value?'selected':'')+'>'+value+' / 5</option>').join('')+
+          '</select></label><button type="submit" class="button outline">Save rating</button><p role="status"></p></form>':'');
+      media.after(controls);
+      controls.querySelector('[data-select-source]')?.addEventListener('change',event=>{
+        const next=event.target.value;
+        const position=media instanceof HTMLVideoElement?Math.floor(media.currentTime):null;
+        void openStream(kind,id,[],episode,next,position);
+      });
+      controls.querySelector('[data-rate-source]')?.addEventListener('submit',async event=>{
+        event.preventDefault();
+        const form=event.currentTarget;
+        const rating=Number(form.elements.rating.value);
+        const button=form.querySelector('button');
+        const status=form.querySelector('[role="status"]');
+        button.disabled=true;
+        try{
+          const query=new URLSearchParams(params);
+          query.set('source',data.sourceKey);
+          const response=await post('/api/playback?'+query,{rating});
+          if(current)current.rating=response.rating;
+          const selector=controls.querySelector('[data-select-source]');
+          if(selector&&current)selector.selectedOptions[0].textContent=label(current);
+          else if(current)controls.querySelector(':scope > p').textContent=label(current);
+          status.textContent='Stream rating saved.';
+        }catch(error){status.textContent=error.message;}
+        finally{button.disabled=false;}
+      });
+    };
     if(source.type==='nexstream'){
       const url=new URL(source.url);
       if(url.origin!=='https://api.codespecters.com')throw new Error('Player address unavailable.');
@@ -1656,6 +1702,7 @@ async function openStream(kind,id,skip=[],episode={}) {
         (data.hasFallback?'<button class="button outline" type="button" data-next-playback>Try another source</button>':'')+'</div>','stream');
       slot=modal.firstElementChild;
       const frame=modal.querySelector('iframe');
+      addPlaybackControls(frame);
       const status=modal.querySelector('[data-provider-status]');
       let frameStarted;
       const load=()=>{
@@ -1687,6 +1734,7 @@ async function openStream(kind,id,skip=[],episode={}) {
       const iframe=modal.querySelector('iframe');
       if(data.hasFallback)iframe.insertAdjacentHTML('afterend','<button class="button outline" type="button" data-next-playback>Try another source</button>');
       modal.querySelector('[data-next-playback]')?.addEventListener('click',fallback);
+      addPlaybackControls(iframe);
       iframe.addEventListener('error',fallback,{once:true});
       iframe.addEventListener('provider-playing',()=>measurePlayback('playing'),{once:true});
       iframe.addEventListener('load',()=>{
@@ -1716,6 +1764,10 @@ async function openStream(kind,id,skip=[],episode={}) {
       '<p class="form-status" role="status"></p>'+credit,'stream');
     slot=modal.firstElementChild;
     const video=modal.querySelector('video');
+    addPlaybackControls(video);
+    if(switchedAt>0)video.addEventListener('loadedmetadata',()=>{
+      if(switchedAt<video.duration)video.currentTime=switchedAt;
+    },{once:true});
     if(video.requestVideoFrameCallback)video.requestVideoFrameCallback(()=>measurePlayback('first-frame'));
     else video.addEventListener('playing',()=>measurePlayback('playing'),{once:true});
     const status=modal.querySelector('.form-status');
@@ -1745,7 +1797,18 @@ async function openStream(kind,id,skip=[],episode={}) {
       if(!Hls.isSupported()){if(fallback())return;throw new Error('This browser does not support this stream.');}
       streamPlayer=new Hls();
       streamPlayer.on(Hls.Events.ERROR,(_,error)=>{if(error.fatal&&!fallback())status.textContent='The stream is temporarily unavailable.';});
-      streamPlayer.loadSource(source.url);streamPlayer.attachMedia(video);
+      const hls=streamPlayer;
+      hls.on(Hls.Events.MANIFEST_PARSED,()=>{
+        const levels=[...new Set(hls.levels.map(level=>level.height).filter(height=>height>0))].sort((a,b)=>b-a);
+        if(!video.isConnected||levels.length<2)return;
+        video.nextElementSibling?.insertAdjacentHTML('afterbegin','<label>Video resolution<select data-hls-level>'+
+          '<option value="-1">Auto</option>'+levels.map(height=>'<option value="'+height+'">'+height+'p</option>').join('')+'</select></label>');
+        modal.querySelector('[data-hls-level]')?.addEventListener('change',event=>{
+          const height=Number(event.target.value);
+          hls.nextLevel=height===-1?-1:hls.levels.findIndex(level=>level.height===height);
+        });
+      });
+      hls.loadSource(source.url);hls.attachMedia(video);
     }else video.src=source.url;
     void video.play().catch(()=>{});
   }catch(error){
