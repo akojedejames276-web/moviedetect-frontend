@@ -26,7 +26,7 @@ const json=(res,status,data)=>{
   res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});
   res.end(JSON.stringify(data));
 };
-const allowedRequestHeaders=['accept','content-type','cookie','origin','referer','stripe-signature'];
+const allowedRequestHeaders=['accept','content-type','cookie','origin','referer','stripe-signature','x-moviedetect-admin'];
 const allowedResponseHeaders=['content-type','cache-control','etag','vary','content-disposition','retry-after'];
 async function proxy(req,res,url){
   const target=new URL(backend);
@@ -82,7 +82,15 @@ createServer(async(req,res)=>{
     }
     if(path.startsWith('/api/'))return await proxy(req,res,url);
     if (!['GET','HEAD'].includes(req.method)) return json(res,404,{error:'Not found'});
-    const file = resolve(root,'.'+(pages.includes(path) ? '/index.html' : path));
+    const admin=path==='/admin'||path==='/admin/'||path.startsWith('/admin/');
+    if(admin){
+      res.setHeader('Cache-Control','no-store');
+      res.setHeader('X-Robots-Tag','noindex, nofollow');
+      res.setHeader('Content-Security-Policy',"default-src 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; form-action 'self'");
+      res.setHeader('X-Content-Type-Options','nosniff');
+    }
+    const asset=path==='/admin'||path==='/admin/'?'/admin/index.html':pages.includes(path)?'/index.html':path;
+    const file = resolve(root,'.'+asset);
     if (!file.startsWith(root+sep)) return json(res,404,{error:'Not found'});
     const info = await stat(file).catch(() => null);
     if (!info?.isFile()) return json(res,404,{error:'Not found'});

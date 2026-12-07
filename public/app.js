@@ -2272,6 +2272,7 @@ document.addEventListener('submit',async event=>{
      state.user=(await post('/api/auth/'+(signingUp?'signup':'signin'),payload)).user;
      await Promise.all([refreshMemberships(),refreshViewer()]);
      const next=new URLSearchParams(location.search).get('redirect');
+     if(next==='/admin'){location.assign('/admin');return;}
      const playback=next==='watch'?pendingPlayback:null;
      pendingPlayback=null;
      navigate(playback?.path||(next==='watch'?'/watch?free=1':next==='/watchlist'?'/watchlist':'/profile'));

@@ -1,4 +1,4 @@
-const cacheName='moviedetect-shell-v39';
+const cacheName='moviedetect-shell-v40';
 const assets=[
   '/','/offline.html','/app.js','/style.css','/info.js','/install-prompt.js','/media.js','/api/offline-matcher.js',
   '/media-index.json','/viewer-sync.js','/icon.svg','/icon-192.png','/icon-512.png','/manifest.webmanifest','/api/catalog'
@@ -35,6 +35,7 @@ async function publicAsset(request,isArtwork){
 self.addEventListener('fetch',event=>{
   const {request}=event;
   const url=new URL(request.url);
+  if(url.pathname==='/admin'||url.pathname.startsWith('/admin/'))return;
   if(request.method!=='GET'||url.origin!==self.location.origin||request.headers.has('Range'))return;
   if(request.mode==='navigate'){
     event.respondWith(fetch(request).catch(async()=>{

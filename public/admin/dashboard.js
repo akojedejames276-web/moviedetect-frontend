@@ -1,0 +1,151 @@
+const views={
+  overview:['Overview','Account, payment, and support activity across MovieDetect.'],
+  accounts:['Accounts','Find viewers, check email verification, and reset active sessions.'],
+  catalog:['Catalog','Browse titles currently known to MovieDetect.'],
+  playback:['Playback & integrations','Pause source types for new playback requests and check provider configuration.'],
+  billing:['Billing','Review membership orders and recorded installments.'],
+  messages:['Support messages','Review and resolve messages sent through Contact Support.'],
+  feedback:['Title feedback','Review and resolve reports submitted from title pages.']
+};
+const main=document.querySelector('main');
+const content=document.querySelector('#content');
+const status=document.querySelector('#status');
+const nav=document.querySelector('nav');
+const toolbar=document.querySelector('#toolbar');
+const plans=['Free','Movies','Live','All Access'];
+const sources={nexstream:'NexStream',youtube:'YouTube',mp4:'MP4',webm:'WebM',hls:'HLS'};
+const escaped=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+const date=value=>value&&Number.isFinite(Date.parse(value))?new Date(value).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}):'—';
+const badge=(value,positive)=>'<span class="badge'+(positive?'':' muted')+'">'+escaped(value)+'</span>';
+let view='overview';
+let page=1;
+let query='';
+let request=0;
+const activeView=()=>Object.hasOwn(views,location.hash.slice(1))?location.hash.slice(1):'overview';
+
+async function api(section,body){
+  const response=await fetch('/api/admin/'+section,body?{
+    method:'POST',headers:{'Content-Type':'application/json','X-MovieDetect-Admin':'1'},body:JSON.stringify(body)
+  }:{cache:'no-store'});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok)throw Object.assign(new Error(data.error||'Dashboard temporarily unavailable.'),{status:response.status});
+  return data;
+}
+function table(headers,rows){
+  return '<div class="panel table-wrap"><table><thead><tr>'+headers.map(header=>'<th scope="col">'+header+'</th>').join('')+
+    '</tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map((cell,index)=>'<td data-label="'+headers[index]+'"><div>'+cell+'</div></td>').join('')+
+    '</tr>').join('')+'</tbody></table></div>';
+}
+function renderOverview({stats,activity}){
+  const cards={accounts:'Viewer accounts',verified:'Verified email addresses',paid:'Paid membership orders',pending:'Open support items'};
+  return '<div class="cards">'+Object.entries(cards).map(([key,label])=>'<article class="card muted">'+label+'<strong>'+
+    Number(stats[key]).toLocaleString()+'</strong></article>').join('')+'</div>'+
+    '<section class="panel"><h2>Recent admin activity</h2>'+(activity.length?'<ul class="list">'+activity.map(item=>
+    '<li><div>'+escaped(item.action)+'<div class="muted meta">'+escaped(item.target)+'</div></div><time class="muted meta">'+
+    escaped(date(item.created))+'</time></li>').join('')+'</ul>':'<p class="muted">Dashboard actions will appear here.</p>')+'</section>';
+}
+function renderPlayback({sources:items,integrations}){
+  return '<div class="two-col"><section class="panel"><h2>Playback sources</h2><ul class="list">'+items.map(({source,enabled})=>
+    '<li><div>'+escaped(sources[source])+'<div class="meta">'+badge(enabled?'Allowed':'Paused',enabled)+'</div></div>'+
+    '<button class="btn" type="button" data-source="'+source+'" data-enabled="'+!enabled+'" aria-label="'+
+    (enabled?'Pause ':'Enable ')+escaped(sources[source])+'">'+(enabled?'Pause':'Enable')+'</button></li>').join('')+
+    '</ul></section><section class="panel"><h2>Provider configuration</h2><ul class="list">'+Object.entries(integrations).map(([label,configured])=>
+    '<li>'+escaped(label)+badge(configured?'Configured':'Missing',configured)+'</li>').join('')+'</ul></section></div>';
+}
+function renderRows(rows){
+  if(!rows.length)return '<div class="panel muted">No results found.</div>';
+  if(view==='accounts')return table(['Name','Email','Verification','Sessions'],rows.map(item=>[
+    escaped(item.name),escaped(item.email),badge(item.verified_at?'Verified':'Pending',item.verified_at),
+    '<button class="btn" type="button" data-account="'+escaped(item.id)+'">Sign out all sessions</button>'
+  ]));
+  if(view==='catalog')return table(['Title','Type','Year','Genre','Rating'],rows.map(item=>[
+    '<a href="/watch?title='+encodeURIComponent(item.id)+'">'+escaped(item.title)+' ↗</a>',
+    escaped(item.type==='tv'?'TV show':'Movie'),escaped(item.year),escaped(item.genre),escaped(item.rating??'—')
+  ]));
+  if(view==='billing')return table(['Account','Plan','Order','Payments','Started'],rows.map(item=>[
+    escaped(item.email),escaped(plans[item.plan]||'Membership')+' · '+escaped(item.currency),
+    badge(item.sandbox?'Sandbox':'Live',!item.sandbox)+(item.paused_at?' · Paused':'')+
+      '<div class="muted meta">'+escaped(item.id)+'</div>',
+    escaped(item.payments)+' recorded'+(item.split?' · installments':''),escaped(date(item.started))
+  ]));
+  return rows.map(item=>'<article class="panel"><div class="section-head"><h2>'+escaped(item.title_id||item.email||'Support message')+
+    '</h2>'+badge(item.resolved?'Resolved':'Open',!item.resolved)+'</div><p class="muted meta">'+
+    [item.category,item.title_id&&item.email,date(item.created)].filter(Boolean).map(escaped).join(' · ')+'</p>'+
+    '<p class="msg">'+escaped(item.message)+'</p><button class="btn" type="button" data-item="'+escaped(item.id)+
+    '" data-resolved="'+!item.resolved+'">'+(item.resolved?'Reopen':'Mark resolved')+'</button></article>').join('');
+}
+async function load(){
+  const id=++request;
+  main.querySelector('h1').textContent=views[view][0];
+  main.querySelector('#subtitle').textContent=views[view][1];
+  for(const link of nav.querySelectorAll('a'))if(link.hash==='#'+view)link.setAttribute('aria-current','page');
+  else link.removeAttribute('aria-current');
+  content.setAttribute('aria-busy','true');
+  try{
+    const data=await api(view+'?'+new URLSearchParams({q:query,page}));
+    if(id!==request)return;
+    nav.hidden=false;
+    toolbar.innerHTML='<button class="btn" type="button" data-refresh>Refresh</button>';
+    if(view==='overview')content.innerHTML=renderOverview(data);
+    else if(view==='playback')content.innerHTML=renderPlayback(data);
+    else content.innerHTML='<form id="search"><label>Search <input name="query" type="search" maxlength="100" value="'+
+      escaped(query)+'"></label><button class="btn" type="submit">Search</button></form>'+renderRows(data.rows)+
+      '<div class="paging"><span>Page '+page+'</span><div class="actions"><button class="btn" type="button" data-page="-1"'+
+      (page===1?' disabled':'')+'>Previous</button><button class="btn" type="button" data-page="1"'+
+      (!data.more?' disabled':'')+'>Next</button></div></div>';
+  }catch(error){
+    if(id!==request)return;
+    nav.hidden=true;
+    toolbar.replaceChildren();
+    const link=error.status===401?'<a class="btn primary" href="/signin?redirect=%2Fadmin">Sign in to MovieDetect</a>':
+      error.status===403?'<a class="btn primary" href="/profile">Open profile and verify your email</a>':'';
+    content.innerHTML='<div class="panel"><h2>'+escaped(error.message)+'</h2><div class="actions meta">'+link+
+      '<button class="btn" type="button" data-refresh>Try again</button></div></div>';
+  }finally{
+    if(id===request)content.setAttribute('aria-busy','false');
+  }
+}
+window.addEventListener('hashchange',()=>{
+  view=activeView();
+  page=1;
+  query='';
+  status.textContent='';
+  void load();
+});
+main.addEventListener('submit',event=>{
+  if(event.target.id!=='search')return;
+  event.preventDefault();
+  query=new FormData(event.target).get('query');
+  page=1;
+  void load();
+});
+main.addEventListener('click',async event=>{
+  const button=event.target.closest('button');
+  if(!button)return;
+  const {page:step,source,enabled,account,item,resolved}=button.dataset;
+  if(step){page+=Number(step);return load();}
+  if('refresh' in button.dataset)return load();
+  let target,payload;
+  if(account){
+    if(!confirm('Sign this viewer out of every active session?'))return;
+    target='sessions';
+    payload={id:Number(account)};
+  }else if(source){
+    if(enabled==='false'&&!confirm('Pause '+sources[source]+' for new playback requests?'))return;
+    target='playback';
+    payload={source,enabled:enabled==='true'};
+  }else if(item){
+    target='inbox';
+    payload={queue:view,id:Number(item),resolved:resolved==='true'};
+  }else return;
+  button.disabled=true;
+  status.textContent='Saving…';
+  try{
+    await api(target,payload);
+    status.textContent='Changes saved.';
+    await load();
+  }catch(error){status.textContent=error.message;}
+  finally{button.disabled=false;}
+});
+view=activeView();
+void load();

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>MovieDetect Admin</title>
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/admin/dashboard.css">
+<script type="module" src="/admin/dashboard.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to dashboard</a>
+<aside>
+  <a class="brand" href="/admin"><img src="/icon.svg" alt="" width="40" height="40"><span>MovieDetect<small>Administration</small></span></a>
+  <nav aria-label="Dashboard" hidden>
+    <a href="#overview">Overview</a>
+    <a href="#accounts">Accounts</a>
+    <a href="#catalog">Catalog</a>
+    <a href="#playback">Playback &amp; integrations</a>
+    <a href="#billing">Billing</a>
+    <a href="#messages">Support messages</a>
+    <a href="#feedback">Title feedback</a>
+  </nav>
+  <a class="back" href="/">Open MovieDetect <span aria-hidden="true">↗</span></a>
+</aside>
+<main id="main" tabindex="-1">
+  <header><div><h1>Overview</h1><p id="subtitle"></p></div><div id="toolbar"></div></header>
+  <p id="status" role="status"></p>
+  <div id="content" aria-busy="true"></div>
+</main>
+</body>
+</html>
