@@ -1334,9 +1334,19 @@ function loadTitleRecommendations(id){
     if(items.length)panel.innerHTML=recommendationsRail(items,true);
   }).catch(()=>{});
 }
+function warmNexstreamConnection(){
+  if(!capabilities.nexstreamReady||document.querySelector('link[data-nexstream-connection]'))return;
+  const link=document.createElement('link');
+  link.rel='preconnect';
+  link.href='https://api.codespecters.com';
+  link.dataset.nexstreamConnection='';
+  document.head.append(link);
+}
+
 function detail(id,{fromResults=false,scroll=0,focus=''}={}) {
   const title=titleById(id);
   if(!title)return;
+  warmNexstreamConnection();
   const matched=fromResults?state.matches?.find(item=>item.id===id):null;
   const archive=title.freeProvider?.market===state.country?title.freeProvider:null;
   const canPlay=playable.includes(id);
@@ -1503,6 +1513,7 @@ async function openStream(kind,id,skip=[],episode={}) {
   const filmTitle=kind==='event'?events.find(event=>event.id===id)?.title:titleById(id)?.title;
   const title=kind==='episode'&&filmTitle?filmTitle+' · S'+episode.season+' E'+episode.episode:filmTitle;
   if(!title)return;
+  warmNexstreamConnection();
   show('<h2>'+escape(title)+'</h2><div class="playback-search" role="status">'+
     '<img src="/icon.svg" alt="" width="52" height="52"><p>Finding a playback source…</p></div>');
   let slot=modal.firstElementChild;
@@ -1537,12 +1548,27 @@ async function openStream(kind,id,skip=[],episode={}) {
     if(source.type==='nexstream'){
       const url=new URL(source.url);
       if(url.origin!=='https://api.codespecters.com')throw new Error('Player address unavailable.');
-      show('<h2>'+escape(title)+'</h2><iframe class="trailer full-player" title="'+escape(title)+'" src="'+escape(url.href)+
+      show('<h2>'+escape(title)+'</h2><p class="form-status" role="status" data-provider-status>Connecting to the video player…</p>'+
+        '<iframe class="trailer full-player" title="'+escape(title)+
         '" sandbox="allow-scripts allow-same-origin allow-presentation" referrerpolicy="strict-origin-when-cross-origin" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen></iframe>'+
-        (data.hasFallback?'<button class="button outline" type="button" data-next-playback>Try another source</button>':''),'stream');
+        '<div class="detail-actions"><button class="button outline" type="button" data-reload-player>Reload player</button>'+
+        (data.hasFallback?'<button class="button outline" type="button" data-next-playback>Try another source</button>':'')+'</div>','stream');
       slot=modal.firstElementChild;
+      const frame=modal.querySelector('iframe');
+      const status=modal.querySelector('[data-provider-status]');
+      const load=()=>{
+        status.textContent='Connecting to the video player…';
+        frame.src=url.href;
+      };
+      frame.addEventListener('load',()=>{
+        status.textContent='Press Play in the player if the movie does not start automatically.';
+      });
+      frame.addEventListener('error',()=>{
+        if(!fallback())status.textContent='The video player could not load. Try Reload player.';
+      });
+      modal.querySelector('[data-reload-player]').addEventListener('click',load);
       modal.querySelector('[data-next-playback]')?.addEventListener('click',fallback);
-      modal.querySelector('iframe').addEventListener('error',fallback,{once:true});
+      load();
       return;
     }
     if(source.type==='youtube'){
