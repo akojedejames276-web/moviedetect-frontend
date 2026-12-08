@@ -925,9 +925,9 @@ body:has(#dialog[open]){overflow:hidden}
 
 #dialog[data-panel="assistant"]{position:fixed;inset:auto max(14px,env(safe-area-inset-right)) max(14px,env(safe-area-inset-bottom)) auto;margin:0;width:min(480px,calc(100% - 28px));border:0;background:rgb(13 26 32 / .92);backdrop-filter:blur(12px);box-shadow:0 14px 44px #0007;z-index:30}
 #dialog[data-panel="assistant"] .assistant-panel{min-height:min(510px,70dvh);max-height:74dvh;background:transparent;border:0}
-.back-to-top{position:fixed;bottom:max(16px,env(safe-area-inset-bottom));right:max(16px,env(safe-area-inset-right));z-index:20;background:var(--bg)}
+.back-to-top{position:fixed;bottom:max(16px,env(safe-area-inset-bottom));left:max(16px,env(safe-area-inset-left));z-index:20;background:var(--bg)}
 .back-to-top[hidden]{display:none}
-body:has(#dialog[open][data-panel="assistant"]) .back-to-top{bottom:auto;top:80px}
+@media(max-width:520px){body:has(#dialog[open][data-panel="assistant"]) .back-to-top{bottom:auto;top:70px}}
 .event-update-poster{padding:clamp(30px,7vw,80px) 20px;text-align:center;border-radius:18px;background:radial-gradient(ellipse at 50% 110%,#18494e,#0a1b22 70%);color:#f5ffff}
 .event-update-poster svg{width:36px;color:#61ddd0}
 .event-update-poster p{margin-top:8px}

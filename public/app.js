@@ -625,25 +625,7 @@ function resultWatchPanel(title){
     viewLink+(capabilities.watchProviders?'<div class="regional-providers" aria-live="polite"></div>':
       '<p class="subtle">Regional provider listings are currently unavailable.</p>')+'</section>';
 }
-const playbackChecks=new Map();
-function warmPlayback(ids,kind='title'){
-  const country=state.country;
-  const keys=[...new Set(ids)].slice(0,8);
-  const prefix=kind+':'+country+':'+(state.user?.id||'guest')+':';
-  const pending=keys.filter(id=>(playbackChecks.get(prefix+id)?.until||0)<=Date.now());
-  if(pending.length){
-    const request=getJson('/api/playback-availability?'+new URLSearchParams({ids:pending.join(','),country,kind}))
-      .then(data=>data.titles).catch(()=>({}));
-    for(const id of pending){
-      const key=prefix+id;
-      const entry={until:Date.now()+60000,promise:request.then(data=>data[id]||'retry')};
-      playbackChecks.set(key,entry);
-      void entry.promise.then(status=>{if(status==='retry'&&playbackChecks.get(key)===entry)playbackChecks.delete(key);});
-    }
-    if(playbackChecks.size>120)playbackChecks.delete(playbackChecks.keys().next().value);
-  }
-  return Promise.all(keys.map(id=>playbackChecks.get(prefix+id)?.promise));
-}
+
 
 function showResults({scroll=0,focusAction='',focusId=''}={}){
   const [best,...alternatives]=state.matches||[];
@@ -668,7 +650,6 @@ function showResults({scroll=0,focusAction='',focusId=''}={}){
   const results='<section id="results" class="result-screen" tabindex="-1"><header><h2>Search Results</h2><p>'+summary+'</p></header>'+
     bestCard+refinement+resultCards+'</section>';
   show(results,'results');
-  if(count)void warmPlayback(state.matches.map(title=>title.id));
   const watchPanel=modal.querySelector('.result-watch');
   if(watchPanel&&capabilities.watchProviders){
     const market=watchPanel.querySelector('select');
@@ -1038,7 +1019,7 @@ function watch(kind='all') {
       shelf('Top Rated',sortedMovies.slice(0,9))+
       '<section class="section"><h2>All Movies</h2>'+cards(selected.slice(0,limit))+moreCatalog(params,selected.length)+'</section>'
     : '<section class="section catalog-results">'+(selected.length?cards(selected.slice(0,limit),{upcoming:upcomingOnly})+moreCatalog(params,selected.length):'<p class="empty">No titles match these filters. Try another search.</p>')+'</section>';
-  const extended=kind!=='all'&&!free&&!upcomingOnly&&(query||genre||year||rating||production||industry||alphabetical)&&
+  const extended=kind!=='all'&&!free&&!upcomingOnly&&
     (!production||!industry||production===filmIndustries[industry]);
   const remote=extended?'<section class="section extended-catalog" data-kind="'+kind+'" data-country="'+
     escape(production||filmIndustries[industry]||'')+'"><h2>More titles from TMDb</h2><div data-extended-results></div>'+
@@ -1629,7 +1610,7 @@ function detail(id,{fromResults=false,scroll=0,focus=''}={}) {
     (matched?confidenceBadge(matched):'')+'</div></div><div class="detail-columns"><div>'+genreTags(title)+
     '<section><h3>Overview</h3><p>'+escape(title.description)+'</p></section>'+(title.cast?'<section><h3>Cast &amp; Crew</h3><p>'+escape(title.cast)+'</p></section>':'')+
     '<div class="detail-actions">'+action+watchlistButton(id)+'<button type="button" class="button outline" data-action="notify-title" data-value="'+id+'">Notify Me</button>'+'<button type="button" class="button outline" data-action="title-feedback" data-value="'+id+'">'+icon('message')+' Feedback</button>'+shareMenu(title)+'</div>'+
-    '<p class="title-playback-status" role="status"><img src="/icon.svg" alt="" width="20" height="20"> Checking playback sources…</p>'+
+    '<p class="title-playback-status">Select Watch Now or Watch Episode to check full playback.</p>'+
     episodePicker+(title.type==='tv'?'<details class="tv-schedule"><summary>Episode schedule</summary><div data-tv-schedule></div></details>':'')+(releaseDate(title)?'<p>Scheduled '+releaseDateLabel(releaseDate(title))+
       (title.releaseSource?' · <a class="inline-link" href="'+escape(title.releaseSource)+'" target="_blank" rel="noopener">Release source</a>':'')+'</p>':'')+
     '</div><aside><details class="watch-options-dropdown"><summary>Legal Watch Options</summary><div class="watch-options-scroll" role="region" aria-label="Provider listings" tabindex="0"><p class="watch-note">'+viewing+'</p>'+
@@ -1639,14 +1620,6 @@ function detail(id,{fromResults=false,scroll=0,focus=''}={}) {
     '<div class="regional-providers" data-watch-id="'+id+'"></div>'+
     (title.type==='tv'&&capabilities.episodeListings?'<button type="button" class="button outline" data-action="episode-listings" data-value="'+escape(id)+'">Browse episode availability</button><div data-episode-listings aria-live="polite"></div>':'')+'</div></details><section><h3>Ratings &amp; Reviews</h3>'+rating+'<div data-omdb></div></section></aside></div>'+(similar.length?'<section class="detail-similar"><h3>Similar titles</h3>'+cards(similar)+'</section>':'')+
     '<div class="detail-rails"><div data-title-recommendations>'+recommendationsRail(picks)+'</div>'+shelf('Trending Now',trending,null)+'</div></article>','detail');
-  const finding=modal.querySelector('.title-playback-status');
-  const country=state.country;
-  void warmPlayback([id]).then(([status])=>{
-    if(!finding.isConnected||state.country!==country)return;
-    const messages={available:'Full playback is available in MovieDetect.',membership:'Full playback requires an eligible membership.',
-      region:'Playback is unavailable in this region.',unavailable:'No verified in-app stream is available.',retry:'Playback sources could not be checked. Try Watch Now to retry.'};
-    finding.textContent=messages[status]||messages.retry;
-  });
   loadTitleRecommendations(id);
   const schedulePanel=modal.querySelector('.tv-schedule');
   schedulePanel?.addEventListener('toggle',async()=>{
@@ -1783,16 +1756,10 @@ function eventDetail(id) {
   const event=events.find(item=>item.id===id);
   if(!event)return;
   show('<small class="subtle">'+(event.sample?'Sample event · ':'')+event.type+'</small><h2>'+escape(event.title)+'</h2><p>'+eventDate(event)+'</p><p>'+escape(event.note||'')+'</p>'+
-    '<p class="title-playback-status" role="status"><img src="/icon.svg" alt="" width="20" height="20"> Checking playback sources…</p>'+
+
     (event.playable?'<button class="button" data-action="stream-event" data-value="'+id+'">Watch</button>':
      '<button class="button outline" data-action="reminder" data-value="'+id+'">'+(state.reminder.includes(id)?'Remove saved reminder':'Save reminder to Library')+'</button>'));
-  const status=modal.querySelector('.title-playback-status');
-  void warmPlayback([id],'event').then(([result])=>{
-    if(!status.isConnected)return;
-    const labels={available:'Playback is available in MovieDetect.',membership:'Playback requires an eligible membership.',
-      region:'Playback is unavailable in this region.',retry:'Playback sources could not be checked.'};
-    status.textContent=labels[result]||'No verified in-app stream is available for this event.';
-  });
+
 }
 const playbackStartupMs=12000;
 let playbackCheckTimer;
@@ -2242,7 +2209,6 @@ async function sendAssistantMessage(clue,form){
     const {combined,result}=await findClueMatches(clue,assistantQuery);
     if(!form.isConnected||!dialog.open)return;
     assistantQuery=combined;
-    if(result.results.length)void warmPlayback(result.results.map(title=>title.id));
     const reply=assistantReply(result);
     assistantMessages.push({clue,reply,results:result.results});
     log.insertAdjacentHTML('beforeend',assistantBubble('bot',reply,result.results));
@@ -2464,6 +2430,7 @@ const actions = {
     params.set('type',container.dataset.kind);
     params.set('country',container.dataset.country);
     params.set('page',button.dataset.page);
+    if(button.dataset.index==='1')params.set('index','1');
     button.disabled=true;
     status.textContent='Checking the extended catalog…';
     try{
@@ -2474,6 +2441,7 @@ const actions = {
       indexHomeFeed({results});
       if(results.length)container.querySelector('[data-extended-results]').insertAdjacentHTML('beforeend',cards(results));
       status.textContent=results.length?results.length+' additional titles loaded.':data.nextPage?'No new matches on this page.':'No more matching titles.';
+      if(data.source==='index')button.dataset.index='1';
       if(data.nextPage){button.dataset.page=data.nextPage;button.textContent='Load more titles';}
       else button.hidden=true;
     }catch(error){status.textContent=error.message;}
