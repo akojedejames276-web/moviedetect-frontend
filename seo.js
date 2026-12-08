@@ -9,6 +9,10 @@ const pages={
   '/sports':['Live Sports | MovieDetect','Find live sports, upcoming matches, and replays.'],
   '/pricing':['Plans and Pricing | MovieDetect','Compare MovieDetect plans and billing options.'],
   '/about':['About MovieDetect','Learn how MovieDetect helps you discover movies and TV shows.'],
+  '/playback-agreement':['Research Agreement and Playback Notice | MovieDetect','Learn how MovieDetect handles provider subscription checks and authorized playback.'],
+  '/terms':['Terms of Service | MovieDetect','Review the terms for MovieDetect accounts, playback, and memberships.'],
+  '/privacy':['Privacy Policy | MovieDetect','Learn how MovieDetect handles account information, search clues, viewing activity, and billing.'],
+  '/copyright':['Copyright and Anti-Piracy Policy | MovieDetect','Learn how to report suspected copyright infringement on MovieDetect.'],
   '/help':['Help & FAQ | MovieDetect','Get help with accounts, playback, and memberships.']
 };
 const escape=value=>String(value).replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));

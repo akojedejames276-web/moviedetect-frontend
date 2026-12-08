@@ -1,9 +1,9 @@
-const cacheName='moviedetect-shell-v55';
+const cacheName='moviedetect-shell-v58';
 const assets=[
   '/','/offline.html','/app.js','/style.css','/info.js','/install-prompt.js','/media.js','/api/offline-matcher.js',
   '/media-index.json','/viewer-sync.js','/icon.svg','/icon-192.png','/icon-512.png','/manifest.webmanifest','/api/catalog'
 ];
-const offlinePages=new Set(['/','/detect','/watch','/movies','/tv-shows','/genres','/about','/help','/features','/privacy','/terms']);
+const offlinePages=new Set(['/','/detect','/watch','/movies','/tv-shows','/genres','/about','/help','/features','/privacy','/terms','/playback-agreement','/copyright']);
 const cacheable=new Set(assets.filter(path=>path!=='/'));
 
 self.addEventListener('install',event=>{

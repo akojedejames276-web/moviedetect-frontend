@@ -22,7 +22,7 @@ const pagePaths = [...routes,'/genres','/detect','/watch','/live','/library','/p
 const footerGroups = {
   Product:[['Home','/'],['Movies','/movies'],['TV Shows','/tv-shows'],['Genres','/genres'],['Pricing','/pricing']],
   Features:[['Movie Search','/movies'],['TV Search','/tv-shows'],['Watchlist','/watchlist'],['Help & FAQ','/help'],['Pricing','/pricing']],
-  Company:[['About','/about'],['Contact','/contact'],['Privacy Policy','/privacy'],['Terms of Service','/terms']],
+  Company:[['About','/about'],['Contact','/contact'],['Privacy Policy','/privacy'],['Terms of Service','/terms'],['Playback Agreement','/playback-agreement'],['Copyright Policy','/copyright']],
   Support:[['Help & FAQ','/help'],['Contact Support','/contact'],['Profile','/profile'],['Sign In','/signin']]
 };
 const movies=titles.filter(title=>title.type!=='tv');
@@ -1067,10 +1067,10 @@ function library() {
 function pricing(inPopup=false) {
   const descriptions = ['Browse the catalog, run text search, and open trailers or free samples.','Access eligible on-demand movies and series.','Access eligible live events and replays.','Combine Movies and Live in one membership.'];
   const inclusions=[
-    ['Movie and TV discovery','Text search and trailers','Free sample playback'],
-    ['On-demand movie and series access','Upfront or installment checkout','Membership and watchlist'],
-    ['Live events and replays','Upfront or installment checkout','Membership and watchlist'],
-    ['Everything in Movies and Live','Upfront or installment checkout','Membership and watchlist']
+    ['Browse movies, series, and events','Search by title or remembered clues','Watch available trailers','Save titles and reminders with an account'],
+    ['Full playback for eligible movies and TV episodes','Watchlist and viewing progress across devices','Manage membership and payment history in Profile','Pay upfront or in three installments on eligible terms'],
+    ['Eligible live broadcasts and event replays','Event schedule and saved reminders','Manage membership and payment history in Profile','Pay upfront or in three installments on eligible terms'],
+    ['Full playback for eligible movies and TV episodes','Eligible live broadcasts and event replays','Watchlist, viewing progress, and event reminders','Pay upfront or in three installments on eligible terms']
   ];
   const heading=inPopup?'h2':'h1';
   return '<section class="reference-band pricing-band"><div class="page-heading reference-intro"><'+heading+'>Choose Your Plan</'+heading+'><p>Pick the level that matches how you want to search and watch.</p><button class="button outline button-small" data-action="settings">'+icon('globe')+' '+state.currency+'</button></div>'+
@@ -1082,11 +1082,11 @@ function pricing(inPopup=false) {
 function referencePricing(){
   const price=premiumPrices[state.currency]||{monthly:prices[state.currency][3],yearly:state.currency==='USD'?9999:prices[state.currency][3]*10};
   const free=[
-    'Movie and TV discovery','Text search',
-    'Trailer playback when available','Legal watch-provider links'
+    'Browse movies, TV series, and event schedules','Search by title, actor, quote, or scene',
+    'Watch available trailers and eligible free titles','Save your watchlist and reminders with an account','Check provider availability for your region'
   ];
-  const monthly=['Persistent watchlist','Continue Watching across devices','Movie and live-event access when available','Manage membership from Profile'];
-  const yearly=['Everything in Premium Monthly','Lower cost than 12 monthly passes','Persistent watchlist and viewing progress','Upfront payment or three installments'];
+  const monthly=['30 days of All Access','Full playback for eligible movies and TV episodes','Eligible live broadcasts and replays','Watchlist and Continue Watching across devices','Pause access and review payments in Profile'];
+  const yearly=['12 months of All Access','All Monthly viewing and account benefits','One annual term with upfront payment or three installments','Review installment due dates and payment history in Profile'];
   const list=entries=>'<ul>'+entries.map(item=>'<li>'+icon('check')+item+'</li>').join('')+'</ul>';
   const card=(title,amount,period,description,perks,kind,button,badge='')=>
     '<article class="plan-card comparison-card '+kind+'">'+(badge?'<span class="plan-badge">'+badge+'</span>':'')+
@@ -1100,9 +1100,10 @@ function referencePricing(){
     card('Premium Monthly',money(price.monthly),'per month','Unlock a month of eligible premium viewing and account features.',monthly,'monthly','<button class="button" data-action="premium-monthly">Upgrade Monthly</button>','Most Popular'),
     card('Premium Yearly',money(price.yearly),'per year','Get the same features as monthly with discounted annual access.',yearly,'yearly','<button class="button" data-action="premium-yearly">Upgrade Yearly</button>','Annual Billing')
   ];
-  return '<section class="comparison-page"><div class="page-heading reference-intro"><h1>Choose Your Plan</h1><p>Pick the level that matches how you want to search and save titles.</p></div>'+
+  return '<section class="comparison-page"><div class="page-heading reference-intro"><h1>Choose Your Plan</h1><p>Compare what you can watch, how long access lasts, and how you pay.</p></div>'+
     '<div class="section comparison-grid">'+cards.join('')+'</div>'+
     '<section class="section comparison-faq">'+
+    '<article><h2>What can I watch with a paid plan?</h2><p>Full playback depends on the title, region, and provider permission. Verify your MovieDetect email and accept the playback agreement before your first full movie or episode. A separate provider subscription may apply.</p></article>'+
     '<article><h2>Can I cancel anytime?</h2><p>Monthly and yearly passes end at the close of their term. They don’t renew automatically.</p></article>'+
     '<article><h2>Which payment methods are supported?</h2><p>'+(capabilities.hostedPayments?'Available payment methods appear in Stripe Checkout.':'The preview accepts test memberships and collects no payment.')+'</p></article>'+
     '<article><h2>Can I pay in installments?</h2><p>Premium Yearly and the three-month plans support three scheduled payments.</p></article>'+
@@ -1112,12 +1113,17 @@ function authPage(signup=false) {
  const heading=signup?'Create account':'Sign in';
  const redirect=new URLSearchParams(location.search).get('redirect');
  const next=redirect && ['/profile','/watchlist','watch'].includes(redirect)?'?redirect='+encodeURIComponent(redirect):'';
- return '<section class="auth-page"><div class="auth-intro"><a href="/" data-nav>Movie<strong>Detect</strong></a><p>'+(signup?'Find a movie from whatever you remember.':'Welcome back to the future of movie discovery')+'</p></div><form class="stack-form reference-auth" id="account-form" data-signup="'+signup+'">'+
- '<div><h1>'+heading+'</h1><p>'+(signup?'Enter your information to get started.':'Enter your credentials to access your account.')+'</p></div>'+
+ const intro=signup?'<aside class="signup-intro"><a href="/" data-nav>Movie<strong>Detect</strong></a>'+
+   '<h2>Find the films you remember.</h2><p>Save your discoveries, find where to watch, and pick up where you left off.</p>'+
+   '<ol><li>Create your account</li><li>Verify your email</li><li>Accept the playback agreement before your first full video</li></ol></aside>':
+   '<div class="auth-intro"><a href="/" data-nav>Movie<strong>Detect</strong></a></div>';
+ return '<section class="auth-page'+(signup?' signup-page':'')+'">'+intro+'<div class="auth-form-column"><form class="stack-form reference-auth" id="account-form" data-signup="'+signup+'">'+
+ '<div><h1>'+heading+'</h1><p>'+(signup?'Use an email you can access. We’ll send you a verification link.':'Enter your credentials to access your account.')+'</p></div>'+
  (signup?'<label>Full name<input name="name" required maxlength="100" autocomplete="name" placeholder="Enter your full name"></label>':'')+
- '<label>Email<input name="email" type="email" required maxlength="254" autocomplete="email" placeholder="Enter your email"></label><label>Password<input name="password" type="password" required maxlength="128" '+(signup?'minlength="8"':'')+' autocomplete="'+(signup?'new-password':'current-password')+'" placeholder="'+(signup?'Create a password':'Enter your password')+'"></label>'+
- (signup?'<label>Confirm password<input name="confirmation" type="password" required placeholder="Confirm your password" autocomplete="new-password"></label><label class="check-label"><input required type="checkbox"> I agree to the <a data-nav href="/terms">Terms of Service</a> and <a data-nav href="/privacy">Privacy Policy</a>.</label>':'<a class="inline-link" href="/recover" data-nav>Forgot password?</a>')+
- '<p role="status" class="form-status"></p><button class="button">'+heading+'</button><div class="auth-alternate">'+(signup?'Already have an account? ':'Don’t have an account? ')+'<a class="inline-link" data-nav href="'+(signup?'/signin':'/signup')+next+'">'+(signup?'Sign in':'Sign up')+'</a></div></form><section class="stack-form reference-auth firebase-auth" data-firebase-auth hidden></section></section>';
+ '<label>Email<input name="email" type="email" required maxlength="254" autocomplete="email" placeholder="Enter your email"></label><label>Password<input name="password" type="password" required maxlength="128" '+(signup?'minlength="8"':'')+' autocomplete="'+(signup?'new-password':'current-password')+'" placeholder="'+(signup?'At least 8 characters':'Enter your password')+'"></label>'+
+ (signup?'<label>Confirm password<input name="confirmation" type="password" required placeholder="Confirm your password" autocomplete="new-password"></label><label class="check-label"><input required type="checkbox"> I agree to the <a href="/terms" target="_blank" rel="noopener">Terms of Service</a> and <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>.</label>':'<a class="inline-link" href="/recover" data-nav>Forgot password?</a>')+
+ (capabilities.humanSiteKey?'<div data-human-widget><p role="status">Loading human verification…</p></div>':'')+
+ '<p role="status" class="form-status"></p><button class="button">'+heading+'</button><div class="auth-alternate">'+(signup?'Already have an account? ':'Don’t have an account? ')+'<a class="inline-link" data-nav href="'+(signup?'/signin':'/signup')+next+'">'+(signup?'Sign in':'Sign up')+'</a></div></form><section class="stack-form reference-auth firebase-auth" data-firebase-auth hidden></section></div></section>';
 }
 function profile() {
  if(!state.user)return '<section class="page-heading"><h1>Profile</h1><p>Sign in to manage your account and watchlist.</p><a class="button" href="/signin" data-nav>Sign In</a></section>';
@@ -1250,10 +1256,30 @@ function showProfile(){
 }
 function verifyEmail(){
   const token=location.hash.slice(1);
-  return '<section class="page-heading"><h1>Verify your email</h1></section><section class="section">'+
-    (/^[a-f0-9]{64}$/.test(token)?'<form id="verify-email-form" class="stack-form"><p>Confirm the email address associated with this verification link.</p>'+
+  const hasLink=/^[a-f0-9]{64}$/.test(token);
+  return '<section class="auth-page"><div class="auth-form-column"><div class="stack-form reference-auth"><h1>Verify your email</h1>'+
+    (hasLink?'<form id="verify-email-form"><p>Confirm your email to finish setting up your account.</p>'+
       '<p class="form-status" role="status"></p><button class="button" type="submit">Verify email</button></form>':
-      '<p>Open the verification link from your inbox.</p>')+'</section>';
+      state.user?.emailVerified?'<p>Your email is verified.</p><a class="button" href="/profile" data-nav>Continue to profile</a>':
+      state.user?'<p>Open the verification link sent to <strong>'+escape(state.user.email)+'</strong>. Verification unlocks full playback and checkout.</p>'+
+      '<button type="button" class="button" data-action="verify-email-request">Send verification link</button>'+
+      '<p class="form-status" data-verification-status role="status"></p>':
+      '<p>Open the verification link from your inbox or sign in to request another one.</p><a class="button" href="/signin" data-nav>Sign in</a>')+
+    '</div></div></section>';
+}
+async function sendVerificationLink(button){
+  if(button)button.disabled=true;
+  const status=main.querySelector('[data-verification-status]');
+  const report=(message,error=false)=>{
+    if(status?.isConnected)status.textContent=message;
+    else announce(message,error);
+  };
+  try{
+    const result=await post('/api/auth/verification/request');
+    report(result.verified?'Your email is already verified.':'Check your inbox for the verification link.');
+    if(button?.isConnected&&!result.verified)button.textContent='Resend verification link';
+  }catch(error){report(error.message,true);}
+  finally{if(button)button.disabled=false;}
 }
 async function profilePicture(file){
   if(!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>8*1024*1024)
@@ -1271,8 +1297,12 @@ async function profilePicture(file){
 }
 function information(path) {
  const [heading,intro,sections]=info[path];
+ const policies=['/playback-agreement','/terms','/privacy','/copyright'];
+ const links=policies.includes(path)?'<nav class="section" aria-label="Related policies">'+
+   policies.filter(policy=>policy!==path).map(policy=>'<p><a class="inline-link" href="'+policy+'" data-nav>'+
+   escape(info[policy][0])+'</a></p>').join('')+'</nav>':'';
  return '<section class="reference-band info-banner"><div class="page-heading"><h1>'+heading+'</h1><p>'+intro+'</p><a class="button button-small" href="/contact" data-nav>Contact Support</a></div></section>'+
- '<section class="section info-list">'+sections.map(([title,body])=>'<article><h2>'+title+'</h2><p>'+body+'</p></article>').join('')+'</section>';
+ '<section class="section info-list">'+sections.map(([title,body])=>'<article><h2>'+escape(title)+'</h2><p>'+escape(body)+'</p></article>').join('')+'</section>'+links;
 }
 function supportLinks(){
   const {email,phone}=capabilities.supportContact||{};
@@ -1379,10 +1409,32 @@ function mountCatalogAd(path){
 }
 let firebaseConfigRequest;
 let lastFirebasePage;
+let humanWidgetLoader;
+function mountHumanVerification(container){
+  if(!container)return;
+  humanWidgetLoader??=new Promise((resolve,reject)=>{
+    const script=document.createElement('script');
+    script.src='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+    script.onload=()=>window.turnstile.ready(resolve);
+    script.onerror=reject;
+    document.head.append(script);
+  }).catch(error=>{humanWidgetLoader=null;throw error;});
+  void humanWidgetLoader.then(()=>{
+    if(!container.isConnected)return;
+    container.replaceChildren();
+    container.dataset.widgetId=window.turnstile.render(container,{
+      sitekey:capabilities.humanSiteKey,action:container.closest('form').dataset.signup==='true'?'signup':'signin',
+      size:'flexible','response-field-name':'humanToken'
+    });
+  }).catch(()=>{if(container.isConnected)container.textContent='Human verification could not load. Refresh the page to try again.';});
+}
 function render() {
   const path=route();
   if(!state.user && ['/watchlist','/profile'].includes(path))history.replaceState(null,'','/signin?redirect='+encodeURIComponent(path));
+  const oldWidget=main.querySelector('[data-widget-id]');
+  if(oldWidget)window.turnstile?.remove(oldWidget.dataset.widgetId);
   endPreview({resumeHero:false}); renderChrome(); main.innerHTML = views[route()](); connectHeroPlayer(); syncHeroOverlays(); scheduleHero(); loadFreeMovies(); loadRegionalTrending(); mountCatalogAd(route());
+  mountHumanVerification(main.querySelector('[data-human-widget]'));
   const firebasePanel=main.querySelector('[data-firebase-auth]');
   if(lastFirebasePage!==path||firebasePanel){
     const pageChanged=lastFirebasePage!==path;
@@ -1722,6 +1774,32 @@ async function openStream(kind,id,skip=[],episode={},requestedSource='',switched
       requirePlaybackAccount(resume);
       return;
     }
+    if(response.status===428&&data.code==='EMAIL_VERIFICATION_REQUIRED'){
+      pendingPlayback={path:location.pathname+location.search,resume};
+      show('<h2>Verify your email to watch</h2><p>'+escape(data.error)+'</p>'+
+        '<a class="button" href="/verify-email" data-nav>Verify my email</a>');
+      return;
+    }
+    if(response.status===428&&data.code==='PLAYBACK_AGREEMENT_REQUIRED'){
+      show('<h2>Research &amp; Playback Agreement</h2><p>MovieDetect helps you discover titles and find authorized playback. A verified email confirms your MovieDetect account. Subscription access requires confirmation from the streaming provider through an authorized connection.</p>'+
+        '<p>Playback depends on your plan, your region, and the provider’s permission. Separate streaming subscriptions may be required.</p>'+
+        '<p><a class="inline-link" href="/playback-agreement" target="_blank" rel="noopener">Read the full agreement</a></p>'+
+        '<div class="detail-actions"><button type="button" class="button" data-agree-playback>Agree and continue</button>'+
+        '<button type="button" class="button outline" data-decline-playback>Go back</button></div><p class="form-status" role="status"></p>');
+      const agreement=modal.firstElementChild;
+      modal.querySelector('[data-decline-playback]').addEventListener('click',()=>detail(id));
+      modal.querySelector('[data-agree-playback]').addEventListener('click',async event=>{
+        const button=event.currentTarget;
+        button.disabled=true;
+        try{
+          await post('/api/auth/playback-agreement',{version:data.version});
+          if(dialog.open&&modal.firstElementChild===agreement)await resume();
+        }catch(error){
+          if(dialog.open&&modal.firstElementChild===agreement)modal.querySelector('.form-status').textContent=error.message;
+        }finally{button.disabled=false;}
+      });
+      return;
+    }
     if(response.status===403){
       show('<h2>'+escape(title)+'</h2><p>'+escape(data.error)+'</p><button type="button" data-action="plans" class="button">Explore plans</button>');
       return;
@@ -2029,6 +2107,12 @@ async function payMembership(payload,button) {
     announce('Sign in to continue to checkout.');
     return;
   }
+  if(!state.user.emailVerified){
+    pendingCheckout=payload;
+    show('<h2>Verify your email before checkout</h2><p>Confirm your email to continue to payment.</p>'+
+      '<a class="button" href="/verify-email" data-nav>Verify my email</a>');
+    return;
+  }
   if(button)button.disabled=true;
   try{
     const result=await post('/api/billing/checkout',payload);
@@ -2215,14 +2299,7 @@ const actions = {
     }catch(error){announce(error.message,true);}
     finally{button.disabled=false;}
   },
-  'verify-email-request':async(_,button)=>{
-    button.disabled=true;
-    try{
-      const result=await post('/api/auth/verification/request');
-      announce(result.verified?'Your email is already verified.':'Check your inbox for the verification link.');
-    }catch(error){announce(error.message,true);}
-    finally{button.disabled=false;}
-  },
+  'verify-email-request':(_,button)=>sendVerificationLink(button),
   'episode-listings':async(id,button)=>{
     const output=button.nextElementSibling;
     output.textContent='Checking episode availability…';
@@ -2552,9 +2629,17 @@ document.addEventListener('submit',async event=>{
       }else{
         await post('/api/auth/verification/confirm',{token:location.hash.slice(1)});
         state.user=(await getJson('/api/auth/me')).user;
-        history.replaceState(null,'',state.user?'/profile':'/signin');
+        const playback=state.user?.emailVerified?pendingPlayback:null;
+        if(playback)pendingPlayback=null;
+        history.replaceState(null,'',playback?.path||(state.user?'/profile':'/signin'));
         render();
         announce('Email verified.');
+        if(playback)await playback.resume();
+        else if(state.user?.emailVerified&&pendingCheckout){
+          const selection=pendingCheckout;
+          pendingCheckout=null;
+          if(!selection.id)await checkout(selection.plan,selection.split,selection.term);
+        }
       }
     }catch(error){status.textContent=error.message;}
     finally{button.disabled=false;}
@@ -2647,12 +2732,18 @@ document.addEventListener('submit',async event=>{
    try {
     if(form.id==='account-form'){
      const signingUp=form.dataset.signup==='true';
+     if(capabilities.humanSiteKey&&!payload.humanToken)throw new Error('Complete the human verification before continuing.');
      if(signingUp && payload.password!==payload.confirmation) throw new Error('The passwords must match.');
      delete payload.confirmation;
      state.user=(await post('/api/auth/'+(signingUp?'signup':'signin'),payload)).user;
      await Promise.all([refreshMemberships(),refreshViewer()]);
      const next=new URLSearchParams(location.search).get('redirect');
      if(next==='/admin'){location.assign('/admin');return;}
+     if(!state.user.emailVerified){
+       navigate('/verify-email');
+       if(signingUp)await sendVerificationLink(main.querySelector('[data-action="verify-email-request"]'));
+       return;
+     }
      const playback=next==='watch'?pendingPlayback:null;
      pendingPlayback=null;
      navigate(playback?.path||(next==='watch'?'/watch?free=1':next==='/watchlist'?'/watchlist':'/profile'));
@@ -2676,7 +2767,11 @@ document.addEventListener('submit',async event=>{
      if(!clue)throw new Error('Enter a clue to get started.');
      await sendAssistantMessage(clue,form);
     }
-   } catch(error){status.textContent=error.message;} finally{button.disabled=false;}
+   } catch(error){
+     status.textContent=error.message;
+     const widget=form.querySelector('[data-widget-id]');
+     if(widget)window.turnstile?.reset(widget.dataset.widgetId);
+   } finally{button.disabled=false;}
    return;
   }
   if(form.id!=='detect-form')return;
