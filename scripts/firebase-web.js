@@ -18,7 +18,7 @@ export async function recordFirebasePage(config,path){
   const instance=await analytics;
   if(instance)logEvent(instance,'page_view',{page_location:location.origin+path});
 }
-export function mountFirebaseAuth(container,config,onSignedIn){
+function authInstance(config){
   if(!auth){
     const {emulatorUrl,...sdkConfig}=config;
     auth=initializeAuth(app??=initializeApp(sdkConfig),{
@@ -27,17 +27,53 @@ export function mountFirebaseAuth(container,config,onSignedIn){
     if(emulatorUrl&&['localhost','127.0.0.1'].includes(location.hostname))connectAuthEmulator(auth,emulatorUrl);
   }
   auth.useDeviceLanguage();
+  return auth;
+}
+async function finishFirebase(user){
+  const response=await fetch('/api/auth/firebase/session',{
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({idToken:await user.getIdToken()})
+  });
+  if(!response.ok)throw new Error((await response.json()).error||'Could not open your MovieDetectAI session.');
+}
+export async function firebaseEmail(config,{email,password,name,action}){
+  const auth=authInstance(config);
+  if(action==='reset'){
+    try{await sendPasswordResetEmail(auth,email.trim());}
+    catch(error){if(error.code!=='auth/user-not-found')throw error;}
+    return {reset:true};
+  }
+  let user;
+  try{
+    ({user}=await (action==='signup'?createUserWithEmailAndPassword:signInWithEmailAndPassword)(auth,email.trim(),password));
+  }catch(error){
+    if(error.code==='auth/invalid-credential')throw new Error('The email or password is incorrect.');
+    if(error.code==='auth/email-already-in-use')throw new Error('An account already uses this email. Sign in or reset your password.');
+    if(error.code==='auth/too-many-requests')throw new Error('Too many attempts. Try again later.');
+    throw new Error('Email sign-in is temporarily unavailable.');
+  }
+  try{
+    if(action==='signup'&&name?.trim())await updateProfile(user,{displayName:name.trim().slice(0,100)});
+    if(!user.emailVerified){
+      await sendEmailVerification(user);
+      return {verificationRequired:true};
+    }
+    await finishFirebase(user);
+    return {signedIn:true};
+  }finally{await signOut(auth);}
+}
+export function mountFirebaseAuth(container,config,onSignedIn,{allowEmail=false}={}){
+  const auth=authInstance(config);
   container.innerHTML=`
-    <h2>Sign in with Firebase</h2>
+    <h2>Other sign-in options</h2>
     <button class="button outline" type="button" data-google>Continue with Google</button>
-    <form class="stack-form" data-email>
+    ${allowEmail?`<form class="stack-form" data-email>
       <label>Email <input type="email" name="email" autocomplete="email" required></label>
       <label>Password <input type="password" name="password" autocomplete="current-password" required></label>
       <button class="button" type="submit" value="signin">Sign in with email</button>
       <button class="button outline" type="submit" value="signup">Create Firebase account</button>
       <button class="plain inline-link" type="submit" value="reset" formnovalidate>Reset Firebase password</button>
-    </form>
-    <form class="stack-form" data-phone>
+    </form>`:''}
+    <details><summary>Continue with phone</summary><form class="stack-form" data-phone>
       <label>Phone number <input type="tel" name="phone" autocomplete="tel" placeholder="+234…" required></label>
       <p>We’ll send a verification code by SMS. Standard rates may apply.</p>
       <button class="button outline" type="submit">Send SMS code</button>
@@ -46,7 +82,7 @@ export function mountFirebaseAuth(container,config,onSignedIn){
       <label>SMS code <input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" required></label>
       <button class="button" type="submit">Verify code</button>
     </form>
-    <div data-captcha></div>
+    <div data-captcha></div></details>
     <p class="form-status" role="status"></p>`;
   const status=container.querySelector('[role=status]');
   const codeForm=container.querySelector('[data-code]');
@@ -71,13 +107,8 @@ export function mountFirebaseAuth(container,config,onSignedIn){
     }).finally(()=>{busy=false;container.removeAttribute('aria-busy');});
   }
   async function finish(user){
-    try{
-      const response=await fetch('/api/auth/firebase/session',{
-        method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({idToken:await user.getIdToken()})
-      });
-      if(!response.ok)throw new Error((await response.json()).error||'Could not open your MovieDetect session.');
-      onSignedIn();
-    }finally{await signOut(auth);}
+    try{await finishFirebase(user);onSignedIn();}
+    finally{await signOut(auth);}
   }
   container.querySelector('[data-google]').addEventListener('click',()=>run(async()=>{
     const provider=new GoogleAuthProvider();
@@ -85,29 +116,16 @@ export function mountFirebaseAuth(container,config,onSignedIn){
     const {user}=await signInWithPopup(auth,provider);
     await finish(user);
   }));
-  container.querySelector('[data-email]').addEventListener('submit',event=>{
+  container.querySelector('[data-email]')?.addEventListener('submit',event=>{
     event.preventDefault();
     const {email,password}=Object.fromEntries(new FormData(event.currentTarget));
     const action=event.submitter?.value;
     run(async()=>{
-      if(action==='reset'){
-        if(!event.target.elements.email.validity.valid)throw new Error('Enter your Firebase account email.');
-        try{await sendPasswordResetEmail(auth,email.trim());}
-        catch(error){if(error.code!=='auth/user-not-found')throw error;}
-        status.textContent='If an account exists, check your inbox for a password reset link.';
-        return;
-      }
-      if(action==='signup'&&password.length<8)throw new Error('Use at least eight characters for your password.');
-      const credential=await (action==='signup'?createUserWithEmailAndPassword:signInWithEmailAndPassword)(auth,email.trim(),password);
-      if(!credential.user.emailVerified){
-        try{
-          if(action==='signup')await updateProfile(credential.user,{displayName:email.split('@')[0].slice(0,100)});
-          await sendEmailVerification(credential.user);
-          status.textContent='Check your inbox to verify your email, then sign in again.';
-        }finally{await signOut(auth);}
-        return;
-      }
-      await finish(credential.user);
+      if(action==='reset'&&!event.target.elements.email.validity.valid)throw new Error('Enter your email address.');
+      const result=await firebaseEmail(config,{email,password,action});
+      if(result.signedIn)onSignedIn();
+      else status.textContent=result.reset?'If an account exists, check your inbox for a password reset link.':
+        'Check your inbox to verify your email, then sign in again.';
     });
   });
   container.querySelector('[data-phone]').addEventListener('submit',event=>{

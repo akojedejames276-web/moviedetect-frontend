@@ -932,3 +932,10 @@ body:has(#dialog[open][data-panel="assistant"]) .back-to-top{bottom:auto;top:80p
 .event-update-poster svg{width:36px;color:#61ddd0}
 .event-update-poster p{margin-top:8px}
 .catalog-promo{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:12px;padding:16px}
+.auth-form-column:has(#account-form) .firebase-auth{padding-top:18px}
+.auth-form-column .firebase-auth h2{font-size:1rem}
+.auth-form-column .firebase-auth summary{cursor:pointer;padding:8px 0}
+.auth-page .auth-form-column:has(#account-form){background:var(--panel,#0c151f);border:1px solid var(--line,#27414a);border-radius:20px;padding:clamp(18px,4vw,30px);gap:18px;box-shadow:0 15px 45px #0006}
+.auth-page .auth-form-column:has(#account-form) .reference-auth{margin:0;padding:0;background:transparent;border:0;box-shadow:none}
+.auth-page .auth-form-column:has(#account-form) .firebase-auth:not([hidden]){border-top:1px solid var(--line,#27414a);padding-top:16px;border-radius:0}
+.auth-page .auth-form-column:has(#account-form) .firebase-auth .stack-form{padding:12px 0 0;border:0;background:transparent}

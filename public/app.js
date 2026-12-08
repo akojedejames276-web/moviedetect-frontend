@@ -1390,6 +1390,14 @@ function mountCatalogAd(path){
   observer.observe(container);
 }
 let firebaseConfigRequest;
+async function firebaseEmailClient(payload){
+  firebaseConfigRequest??=getJson('/api/auth/firebase/config').catch(()=>{firebaseConfigRequest=null;return {};});
+  const {config}=await firebaseConfigRequest;
+  if(!config)return null;
+  const {firebaseEmail}=await import('/firebase-web.js');
+  return firebaseEmail(config,payload);
+}
+
 let lastFirebasePage;
 let humanWidgetLoader;
 function mountHumanVerification(container){
@@ -1430,7 +1438,7 @@ function render() {
       mountFirebaseAuth(firebasePanel,config,()=>{
         const target=new URLSearchParams(location.search).get('redirect');
         location.assign(['/admin','/watchlist'].includes(target)?target:target==='watch'?'/watch?free=1':'/profile');
-      });
+      },{allowEmail:path==='/verify-email'});
       firebasePanel.hidden=false;
     }).catch(()=>{});
   }
@@ -2197,7 +2205,7 @@ function trailer(id) {
 async function post(path,payload={}) {
  const response=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
  const data=await response.json();
- if(!response.ok) throw new Error(data.error || 'Try again.');
+ if(!response.ok) throw Object.assign(new Error(data.error || 'Try again.'),{status:response.status});
  return data;
 }
 async function saveTitle(id,button) {
@@ -2702,7 +2710,22 @@ document.addEventListener('submit',async event=>{
      if(capabilities.humanSiteKey&&!payload.humanToken)throw new Error('Complete the human verification before continuing.');
      if(signingUp && payload.password!==payload.confirmation) throw new Error('The passwords must match.');
      delete payload.confirmation;
-     state.user=(await post('/api/auth/'+(signingUp?'signup':'signin'),payload)).user;
+     const firebaseSignup=signingUp&&!capabilities.email&&!capabilities.humanSiteKey;
+     let firebaseResult=firebaseSignup?await firebaseEmailClient({...payload,action:'signup'}):null;
+     if(!firebaseResult){
+       try{state.user=(await post('/api/auth/'+(signingUp?'signup':'signin'),payload)).user;}
+       catch(error){
+         if(signingUp||error.status!==401)throw error;
+         firebaseResult=await firebaseEmailClient({...payload,action:'signin'});
+         if(!firebaseResult)throw error;
+       }
+     }
+     if(firebaseResult?.verificationRequired){
+       form.reset();
+       status.textContent='Check your inbox for the verification link. Once verified, sign in with the same email.';
+       return;
+     }
+     if(firebaseResult?.signedIn)state.user=(await getJson('/api/auth/me')).user;
      await Promise.all([refreshMemberships(),refreshViewer()]);
      const next=new URLSearchParams(location.search).get('redirect');
      if(next==='/admin'){location.assign('/admin');return;}
@@ -2723,7 +2746,10 @@ document.addEventListener('submit',async event=>{
      const response=await post('/api/contact',payload);
      form.reset();status.textContent=response.delivered?'Message sent to support.':'Message recorded. Email delivery is currently unavailable.';
     } else if(form.id==='recover-form'){
-     await post('/api/auth/recover',payload);form.reset();status.textContent='If the address is registered, check your inbox for a recovery link.';
+     if(capabilities.email)await post('/api/auth/recover',payload);
+     const firebase=await firebaseEmailClient({...payload,action:'reset'});
+     if(!capabilities.email&&!firebase)throw new Error('Password recovery is temporarily unavailable.');
+     form.reset();status.textContent='If the address is registered, check your inbox for a recovery link.';
     } else if(form.id==='reset-form'){
      if(payload.password!==payload.confirmation)throw new Error('The passwords must match.');
      await post('/api/auth/reset',{token:location.hash.slice(1),password:payload.password});
