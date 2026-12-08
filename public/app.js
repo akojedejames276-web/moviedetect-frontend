@@ -880,7 +880,7 @@ function loadFreeMovieSection(section){
     const countriesOf=item=>item.productionCountries||titleById(item.id)?.productionCountries||[];
     const genres=[...new Set(items.map(genreOf).filter(Boolean))].sort();
     const years=[...new Set([2020,...items.map(item=>item.year).filter(Number.isInteger)])].sort((a,b)=>b-a);
-    const platforms=[...new Set(['YouTube','Internet Archive','Wikimedia Commons','Netflix','Prime Video',...items.map(item=>item.provider).filter(Boolean)])];
+    const platforms=[...new Set(['YouTube','Internet Archive','Wikimedia Commons','Netflix','Prime Video',...items.flatMap(item=>item.providers||[item.provider]).filter(Boolean)])];
     const filters=items.length?'<div class="free-movie-filters">'+
       '<input type="search" aria-label="Search free movies" placeholder="Search free movies">'+
       '<select aria-label="Free movie platform"><option value="">All platforms</option>'+platforms.map(platform=>'<option'+
@@ -900,7 +900,7 @@ function loadFreeMovieSection(section){
       const year=Number(section.querySelector('[aria-label="Free movie year"]')?.value||0);
       const query=section.querySelector('[aria-label="Search free movies"]')?.value.trim().toLowerCase();
       const selected=items.filter(item=>(!genre||genreOf(item)===genre)&&(!industry||countriesOf(item).includes(filmIndustries[industry]))&&
-        (!platform||item.provider===platform)&&(!year||item.year===year)&&(!query||item.title.toLowerCase().includes(query)));
+        (!platform||(item.providers||[item.provider]).includes(platform))&&(!year||item.year===year)&&(!query||item.title.toLowerCase().includes(query)));
       if(grid.contains(inlinePreview?.card)||grid.contains(hoverFilm?.card))endPreview();
       grid.innerHTML=selected.map(freeMovieCard).join('');
       grid.scrollLeft=0;
@@ -1420,7 +1420,7 @@ function detail(id,{fromResults=false,scroll=0,focus=''}={}) {
   const official=title.officialProvider;
   const viewing=archive?'Free viewing is listed with an external provider.':canPlay?'Playback is available to eligible viewers in MovieDetect.':title.sample?'This open film preview is available in MovieDetect.':title.trailer?'No verified watch provider is available yet. You can watch the trailer.':'No verified viewing option is available for this title.';
   const resume=resumePosition(id);
-  const episodePicker=title.type==='tv'&&(capabilities.nexstreamReady||capabilities.vidsrcReady)?
+  const episodePicker=title.type==='tv'?
     '<form class="episode-playback" data-episode-title="'+escape(id)+'"><label>Season <input name="season" type="number" min="0" max="999" value="1" required></label>'+
     '<label>Episode <input name="episode" type="number" min="1" max="9999" value="1" required></label>'+
     '<button class="button" type="submit">Watch Episode</button></form>':'';
@@ -1670,6 +1670,15 @@ async function openStream(kind,id,skip=[],episode={},requestedSource='',switched
       return;
     }
     if(!response.ok)throw new Error(data.error);
+    if(data.requiresSelection){
+      show('<h2>'+escape(title)+'</h2><section class="playback-unavailable"><h3>Choose a playback source</h3>'+
+        '<p>The Finder found an embed that requires manual selection.</p><div class="detail-actions">'+
+        data.sources.map(choice=>'<button type="button" class="button outline" data-manual-source="'+escape(choice.key)+'">'+
+          escape(choice.provider)+' · Playback unverified</button>').join('')+'</div></section>');
+      for(const button of modal.querySelectorAll('[data-manual-source]'))button.addEventListener('click',()=>
+        openStream(kind,id,skip,episode,button.dataset.manualSource,switchedAt));
+      return;
+    }
     const source=data.stream;
     const trialLimit=data.trialLimitSeconds;
     const playerStarted=performance.now();
@@ -1712,8 +1721,9 @@ async function openStream(kind,id,skip=[],episode={},requestedSource='',switched
         if(response.ok){
           const options=await response.json();
           if(!isCurrent())return;
-          nextSource=options.sourceKey;
-          status.textContent='If playback has stalled, select Reload player to open another source.';
+          nextSource=options.requiresSelection?null:options.sourceKey;
+          status.textContent=options.requiresSelection?'An alternate embed is available for manual selection.':
+            'If playback has stalled, select Reload player to open another source.';
         }else if(response.status===404){
           status.textContent='The Finder found no alternate stream. You can select Reload player to check again.';
         }
