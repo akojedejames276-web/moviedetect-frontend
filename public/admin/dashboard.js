@@ -13,7 +13,7 @@ const status=document.querySelector('#status');
 const nav=document.querySelector('nav');
 const toolbar=document.querySelector('#toolbar');
 const plans=['Free','Movies','Live','All Access'];
-const sources={nexstream:'NexStream',youtube:'YouTube',mp4:'MP4',webm:'WebM',hls:'HLS'};
+const sources={nexstream:'NexStream',vidsrc:'VidSrc',youtube:'YouTube',mp4:'MP4',webm:'WebM',hls:'HLS'};
 const escaped=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const date=value=>value&&Number.isFinite(Date.parse(value))?new Date(value).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}):'—';
 const badge=(value,positive)=>'<span class="badge'+(positive?'':' muted')+'">'+escaped(value)+'</span>';

@@ -1413,7 +1413,7 @@ function detail(id,{fromResults=false,scroll=0,focus=''}={}) {
   const official=title.officialProvider;
   const viewing=archive?'Free viewing is listed with an external provider.':canPlay?'Playback is available to eligible viewers in MovieDetect.':title.sample?'This open film preview is available in MovieDetect.':title.trailer?'No verified watch provider is available yet. You can watch the trailer.':'No verified viewing option is available for this title.';
   const resume=resumePosition(id);
-  const episodePicker=title.type==='tv'&&capabilities.nexstreamReady?
+  const episodePicker=title.type==='tv'&&(capabilities.nexstreamReady||capabilities.vidsrcReady)?
     '<form class="episode-playback" data-episode-title="'+escape(id)+'"><label>Season <input name="season" type="number" min="0" max="999" value="1" required></label>'+
     '<label>Episode <input name="episode" type="number" min="1" max="9999" value="1" required></label>'+
     '<button class="button" type="submit">Watch Episode</button></form>':'';
@@ -1528,7 +1528,13 @@ function closePanel(){
 function openSharedTitle(){
   if(route()!=='/watch')return;
   const id=new URLSearchParams(location.search).get('title');
-  if(id&&titleById(id))detail(id);
+  if(!id)return;
+  if(titleById(id)){detail(id);return;}
+  if(/^tmdb-[1-9]\d{0,11}$/.test(id))void getJson('/api/movies/'+encodeURIComponent(id)).then(({movie})=>{
+    if(route()!=='/watch'||new URLSearchParams(location.search).get('title')!==id||dialog.open)return;
+    indexHomeFeed({lookup:[movie]});
+    detail(id);
+  }).catch(()=>{});
 }
 function providerLogo(url){
   return url?'<img class="watch-provider-logo" src="'+escape(url)+'" alt="" width="36" height="36" loading="lazy" referrerpolicy="no-referrer">':'';
@@ -1652,7 +1658,7 @@ async function openStream(kind,id,skip=[],episode={},requestedSource='',switched
       if(!choices.length)return;
       const current=choices.find(choice=>choice.key===data.sourceKey);
       const label=choice=>{
-        const parts=[choice.provider,choice.qualityHeight?choice.qualityHeight+'p':'Quality varies'];
+        const parts=[choice.provider,choice.qualityHeight?choice.qualityHeight+'p':choice.embedOnly?'Provider quality unverified':'Quality varies'];
         if(choice.rating)parts.push(choice.rating.average.toFixed(1)+'/5 ('+choice.rating.votes+')');
         if(choice.subtitles)parts.push(choice.subtitles+' subtitle tracks');
         return parts.join(' · ');
@@ -1691,9 +1697,10 @@ async function openStream(kind,id,skip=[],episode={},requestedSource='',switched
         finally{button.disabled=false;}
       });
     };
-    if(source.type==='nexstream'){
+    if(source.type==='nexstream'||source.type==='vidsrc'){
       const url=new URL(source.url);
-      if(url.origin!=='https://api.codespecters.com')throw new Error('Player address unavailable.');
+      const origin=source.type==='vidsrc'?'https://vidsrc.mov':'https://api.codespecters.com';
+      if(url.origin!==origin||!url.pathname.startsWith('/embed/'))throw new Error('Player address unavailable.');
       show('<h2>'+escape(title)+'</h2><p class="form-status" role="status" data-provider-status>Connecting to the video player…</p>'+
         '<p class="research-player-label">Unclaimed AI Research Project</p>'+
         '<iframe class="trailer full-player" title="'+escape(title)+
@@ -1969,6 +1976,7 @@ async function saveTitle(id,button) {
  finally{button.disabled=false;}
 }
 function applyTextResult(clue,data){
+  if(data.engine==='movie-id')indexHomeFeed({lookup:data.results});
   resultMarket='';
   state.clue=clue;
   state.matches=data.results;
