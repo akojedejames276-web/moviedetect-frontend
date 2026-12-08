@@ -1649,7 +1649,24 @@ async function openStream(kind,id,skip=[],episode={},requestedSource='',switched
       return;
     }
     if(response.status===404){
-      show('<h2>'+escape(title)+'</h2><p role="status">'+escape(data.error)+'</p>');
+      const canListProviders=kind!=='event'&&capabilities.watchProviders;
+      const heading=skip.length?'No alternate in-app stream found':'In-app playback unavailable';
+      show('<h2>'+escape(title)+'</h2><section class="playback-unavailable"><h3>'+heading+'</h3>'+
+        '<p role="status">'+escape(data.error)+'</p><div class="detail-actions">'+
+        '<button type="button" class="button" data-check-playback>Check again</button>'+
+        '<button type="button" class="button outline" data-playback-details>Back to details</button></div>'+
+        (canListProviders?'<details class="watch-options-dropdown"><summary>Legal Watch Options</summary>'+
+          '<div class="watch-options-scroll"><div class="regional-providers" aria-live="polite"></div></div></details>':'')+'</section>');
+      modal.querySelector('[data-check-playback]').addEventListener('click',()=>
+        openStream(kind,id,skip,episode,'',switchedAt));
+      modal.querySelector('[data-playback-details]').addEventListener('click',()=>{
+        if(kind==='event')eventDetail(id);
+        else detail(id,{fromResults:Boolean(resultReturn&&!resultReturn.chat)});
+      });
+      const options=modal.querySelector('.watch-options-dropdown');
+      options?.addEventListener('toggle',()=>{
+        if(options.open)void loadWatchOptions(id,options.querySelector('.regional-providers'));
+      });
       return;
     }
     if(!response.ok)throw new Error(data.error);
