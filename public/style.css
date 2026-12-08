@@ -957,3 +957,11 @@ body:has(#dialog[open]){overflow:hidden}
 .highlight-card h3,.highlight-card p{margin:8px 12px}
 .highlight-card h3{font-size:1rem;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .highlight-card p{font-size:.8rem;color:var(--muted)}
+
+/* Keep the featured title and playback controls aligned with the home catalog. */
+@media(min-width:641px){
+  .home-hero:has(.hero-search) .hero-overlays{width:min(var(--width),calc(100vw - 64px));justify-self:center}
+}
+@media(min-width:1550px){
+  body:has(.home-movie-rows){--width:clamp(1250px,84vw,2200px)}
+}
