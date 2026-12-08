@@ -386,8 +386,11 @@ window.addEventListener('message',event=>{
     let message;
     try{message=typeof event.data==='string'?JSON.parse(event.data):event.data;}catch{return;}
     if(message?.event==='onError')fullPlayer.dispatchEvent(new Event('error'));
-    else if((message?.event==='onStateChange'&&message.info===1)||message?.info?.playerState===1){
-      fullPlayer.dispatchEvent(new Event('provider-playing'));
+    else if(message?.event==='onAutoplayBlocked')fullPlayer.dispatchEvent(new Event('provider-stopped'));
+    else{
+      const playbackState=message?.event==='onStateChange'?message.info:message?.info?.playerState;
+      const transition={0:'stopped',1:'playing',2:'stopped',3:'buffering'}[playbackState];
+      if(transition)fullPlayer.dispatchEvent(new Event('provider-'+transition));
     }
     return;
   }
@@ -1609,7 +1612,14 @@ function eventDetail(id) {
     status.textContent=labels[result]||'No verified in-app stream is available for this event.';
   });
 }
-function stopStream(){streamPlayer?.destroy();streamPlayer=null;}
+const playbackStartupMs=12000;
+let playbackCheckTimer;
+function stopStream(){
+  clearTimeout(playbackCheckTimer);
+  playbackCheckTimer=undefined;
+  streamPlayer?.destroy();
+  streamPlayer=null;
+}
 async function openStream(kind,id,skip=[],episode={},requestedSource='',switchedAt=null) {
   const resume=()=>openStream(kind,id,skip,episode,requestedSource,switchedAt);
   if(kind!=='event'&&!requirePlaybackAccount(resume))return;
@@ -1652,11 +1662,45 @@ async function openStream(kind,id,skip=[],episode={},requestedSource='',switched
     };
     measurePlayback('finder-response',watchStarted);
     let switched=false;
+    let nextSource;
+    const isCurrent=()=>dialog.open&&modal.firstElementChild===slot;
+    const stopCheck=()=>{
+      if(!isCurrent())return;
+      clearTimeout(playbackCheckTimer);
+      playbackCheckTimer=undefined;
+    };
+    const checkAfterDelay=check=>{
+      if(!isCurrent()||playbackCheckTimer!==undefined)return;
+      playbackCheckTimer=setTimeout(()=>{
+        playbackCheckTimer=undefined;
+        if(isCurrent())void check();
+      },playbackStartupMs);
+    };
     const fallback=(force=false)=>{
-      if((!data.hasFallback&&force!==true)||switched||!dialog.open||modal.firstElementChild!==slot)return false;
+      if((!data.hasFallback&&force!==true)||switched||!isCurrent())return false;
       switched=true;
-      void openStream(kind,id,[...skip,data.sourceKey],episode);
+      const video=modal.querySelector('video');
+      const position=video&&Number.isFinite(video.currentTime)?Math.floor(video.currentTime):null;
+      void openStream(kind,id,[...skip,data.sourceKey],episode,nextSource||'',position);
       return true;
+    };
+    const prefetchFallback=async status=>{
+      const query=new URLSearchParams(params);
+      query.delete('source');
+      query.set('skip',[...skip,data.sourceKey].join(','));
+      query.set('retry','1');
+      try{
+        const response=await fetch('/api/playback?'+query);
+        if(!isCurrent())return;
+        if(response.ok){
+          const options=await response.json();
+          if(!isCurrent())return;
+          nextSource=options.sourceKey;
+          status.textContent='If playback has stalled, select Reload player to open another source.';
+        }else if(response.status===404){
+          status.textContent='The Finder found no alternate stream. You can select Reload player to check again.';
+        }
+      }catch{}
     };
     const addPlaybackControls=media=>{
       const choices=data.sources||[];
@@ -1726,11 +1770,10 @@ async function openStream(kind,id,skip=[],episode={},requestedSource='',switched
         measurePlayback('embed-loaded',frameStarted);
         status.textContent='Press Play in the player. If it stalls, Reload player searches for another source.';
       });
-      frame.addEventListener('error',()=>{
-        if(!fallback())status.textContent='The video player could not load. Try Reload player.';
-      });
+      frame.addEventListener('error',()=>fallback(true));
       modal.querySelector('[data-reload-player]').addEventListener('click',()=>fallback(true));
       load();
+      checkAfterDelay(()=>prefetchFallback(status));
       return;
     }
     if(source.type==='youtube'){
@@ -1745,13 +1788,18 @@ async function openStream(kind,id,skip=[],episode={},requestedSource='',switched
       if(data.hasFallback)iframe.insertAdjacentHTML('afterend','<button class="button outline" type="button" data-next-playback>Try another source</button>');
       modal.querySelector('[data-next-playback]')?.addEventListener('click',fallback);
       addPlaybackControls(iframe);
-      iframe.addEventListener('error',fallback,{once:true});
+      iframe.addEventListener('error',()=>fallback(true),{once:true});
+      iframe.addEventListener('provider-playing',stopCheck);
       iframe.addEventListener('provider-playing',()=>measurePlayback('playing'),{once:true});
+      iframe.addEventListener('provider-stopped',stopCheck);
+      iframe.addEventListener('provider-buffering',()=>checkAfterDelay(()=>fallback(true)));
+      checkAfterDelay(()=>fallback(true));
       iframe.addEventListener('load',()=>{
         measurePlayback('embed-loaded');
         const player=iframe.contentWindow;
         player?.postMessage(JSON.stringify({event:'listening',id:'full-playback'}),playerOrigin);
-        player?.postMessage(JSON.stringify({event:'command',func:'addEventListener',args:['onStateChange']}),playerOrigin);
+        for(const event of ['onStateChange','onAutoplayBlocked'])
+          player?.postMessage(JSON.stringify({event:'command',func:'addEventListener',args:[event]}),playerOrigin);
       },{once:true});
       return;
     }
@@ -1800,13 +1848,18 @@ async function openStream(kind,id,skip=[],episode={},requestedSource='',switched
       };
       for(const event of ['timeupdate','seeking','play'])video.addEventListener(event,enforceLimit);
     }
-    video.addEventListener('error',()=>{if(!fallback())status.textContent='Playback failed. Close this player and try again.';});
+    video.addEventListener('error',()=>fallback(true));
+    video.addEventListener('playing',stopCheck);
+    video.addEventListener('pause',stopCheck);
+    video.addEventListener('ended',stopCheck);
+    video.addEventListener('waiting',()=>{if(!video.paused)checkAfterDelay(()=>fallback(true));});
+    checkAfterDelay(()=>fallback(true));
     if(source.type==='hls' && !video.canPlayType('application/vnd.apple.mpegurl')){
       const {default:Hls}=await import('/hls.mjs');
       if(!video.isConnected)return;
       if(!Hls.isSupported()){if(fallback())return;throw new Error('This browser does not support this stream.');}
       streamPlayer=new Hls();
-      streamPlayer.on(Hls.Events.ERROR,(_,error)=>{if(error.fatal&&!fallback())status.textContent='The stream is temporarily unavailable.';});
+      streamPlayer.on(Hls.Events.ERROR,(_,error)=>{if(error.fatal)fallback(true);});
       const hls=streamPlayer;
       hls.on(Hls.Events.MANIFEST_PARSED,()=>{
         const levels=[...new Set(hls.levels.map(level=>level.height).filter(height=>height>0))].sort((a,b)=>b-a);
@@ -1820,7 +1873,12 @@ async function openStream(kind,id,skip=[],episode={},requestedSource='',switched
       });
       hls.loadSource(source.url);hls.attachMedia(video);
     }else video.src=source.url;
-    void video.play().catch(()=>{});
+    void video.play().catch(error=>{
+      if(error.name==='NotAllowedError'&&isCurrent()){
+        stopCheck();
+        status.textContent='Select Play to start the video.';
+      }
+    });
   }catch(error){
     if(!dialog.open||modal.firstElementChild!==slot)return;
     show('<h2>'+escape(title)+'</h2><p role="status">'+escape(error.message||'Playback unavailable.')+'</p>'+
