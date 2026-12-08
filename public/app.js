@@ -97,7 +97,16 @@ const icons = {
   audio:'<path d="M3 10v4m4-8v12m5-15v18m5-15v12m4-8v4"/>',
   video:'<rect x="3" y="6" width="13" height="12" rx="2"/><path d="m16 10 5-3v10l-5-3"/>',
   face:'<circle cx="12" cy="12" r="8"/><path d="M9 10h.01m6 0h.01M9 15q3 2 6 0"/>',
+  football:'<path d="M4 20C-1 15 5 6 11 4c4-2 7-2 9 0 5 5-1 14-7 16-4 2-7 2-9 0zM7 17 17 7m-8 5 3 3m0-6 3 3"/>',
   ball:'<circle cx="12" cy="12" r="9"/><path d="m12 8 4 3-2 5h-4l-2-5zm0-5v5m4 3 4-2m-6 7 2 4m-6-4-2 4m0-9-4-2"/>',
+  bell:'<path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/>',
+  soccer:'<circle cx="12" cy="12" r="9"/><path d="m12 7 4 3-1.5 5h-5L8 10zM12 7V3m4 7 4-2m-5.5 7 3 4m-8-4-3 4M8 10 4 8"/>',
+  basketball:'<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3v18M6 5a9 9 0 0 1 0 14M18 5a9 9 0 0 0 0 14"/>',
+  baseball:'<circle cx="12" cy="12" r="9"/><path d="M6 5c5 4 5 10 0 14m12-14c-5 4-5 10 0 14"/>',
+  tennis:'<ellipse cx="14" cy="8" rx="5" ry="7" transform="rotate(40 14 8)"/><path d="m10 13-6 7m6-12 6 5m-3-9 6 5"/>',
+  golf:'<path d="M12 20V3l8 3-8 3"/><ellipse cx="12" cy="20" rx="7" ry="2"/>',
+  hockey:'<path d="m17 3-7 15H5a2 2 0 0 0 0 4h7L20 4M4 15h4"/>',
+  boxing:'<path d="M7 20v-5l-3-4a2 2 0 0 1 3-2l2 2V6a4 4 0 0 1 8 0v1a3 3 0 0 1 3 3v3l-3 4v3zM7 17h10"/>',
   music:'<path d="M9 18V5l11-2v13"/><ellipse cx="6" cy="18" rx="3" ry="2"/><ellipse cx="17" cy="16" rx="3" ry="2"/>',
   star:'<path d="m12 3 3 6 7 1-5 5 1 7-6-4-6 4 1-7-5-5 7-1z"/>',
   menu:'<path d="M4 6h16M4 12h16M4 18h16"/>',
@@ -269,7 +278,7 @@ async function refreshLiveEvents(){
   events=liveEvents.length?liveEvents:fallbackEvents;
   if(!dialog.open&&route()==='/'){
     const section=main.querySelector('.home-events');
-    if(section){endPreview({resumeHero:true});section.outerHTML=homeEvents();}
+    if(section){endPreview({resumeHero:true});section.outerHTML=homeEvents();populateHighlights();}
   }else if(!dialog.open&&['/live','/sports','/library','/watchlist'].includes(route()))render();
 }
 function renderChrome() {
@@ -450,8 +459,8 @@ function poster(title) { return title.posterUrl||artwork(title.poster || title.i
 function cards(items,{featured=false,upcoming=false,editorial=false}={}) {
   return '<div class="poster-grid">'+items.map(title=>{
     const saved=state.user?.saved.includes(title.id);
-    const notify=upcoming?'<button type="button" class="button outline release-card-action" data-action="notify-title" data-value="'+title.id+'" aria-label="Notify Me about '+escape(title.title)+'">Notify Me</button>':'';
-    const tools='<div class="card-controls">'+previewControls(title.trailer,title.id)+notify+
+    const notify=upcoming?'<button type="button" class="icon-button release-card-action" data-action="notify-title" data-value="'+title.id+'" aria-label="Notify Me about '+escape(title.title)+'" title="Notify me">'+icon('bell')+'</button>':'';
+    const tools='<div class="card-controls">'+previewControls(title.trailer,title.id,upcoming)+notify+
       '<button type="button" class="icon-button" data-action="card-save" data-value="'+title.id+'" aria-label="'+(saved?'Remove ':'Add ')+title.title+(saved?' from watchlist':' to watchlist')+'">'+icon(saved?'check':'plus')+'</button></div>';
     const date=upcoming?releaseDateLabel(releaseDate(title)):title.year;
     const label='Details for '+title.title;
@@ -463,8 +472,8 @@ function cards(items,{featured=false,upcoming=false,editorial=false}={}) {
   }).join('')+'</div>';
 }
 const validPreview=id=>typeof id==='string'&&/^[A-Za-z0-9_-]{11}$/.test(id);
-function previewControls(id,lookupId){
-  return validPreview(id)||lookupId?'<button type="button" class="card-play" data-action="card-preview">'+icon('play')+'<span>Play preview</span></button>'+
+function previewControls(id,lookupId,iconOnly=false){
+  return validPreview(id)||lookupId?'<button type="button" class="card-play'+(iconOnly?' card-play-icon':'')+'" data-action="card-preview" title="Play preview" aria-label="Play preview">'+icon('play')+(iconOnly?'':'<span>Play preview</span>')+'</button>'+
     '<button type="button" class="icon-button card-mute" data-action="card-mute" aria-label="Unmute preview">'+icon('mute')+'</button>':'';
 }
 function previewAttributes(id,title,lookupId){
@@ -708,9 +717,29 @@ function upcomingMovies(){
 function newMovies(){
   return [...movies].filter(title=>!title.sample&&!title.releaseDates).sort((a,b)=>b.year-a.year).slice(0,9);
 }
+let scheduledShows=[];
+let scheduleRequest;
 function upcomingShows() {
   const today=new Date().toISOString().slice(0,10);
-  return shows.filter(title=>title.nextEpisode && title.nextEpisode>=today).sort((a,b)=>a.nextEpisode.localeCompare(b.nextEpisode));
+  const upcoming=[...shows.filter(title=>title.nextEpisode&&title.nextEpisode>=today),...scheduledShows];
+  const unique=new Map();
+  for(const title of upcoming){
+    const key=title.title.toLowerCase();
+    if(!unique.has(key)||title.nextEpisode<unique.get(key).nextEpisode)unique.set(key,title);
+  }
+  return [...unique.values()].sort((a,b)=>a.nextEpisode.localeCompare(b.nextEpisode)).slice(0,16);
+}
+function loadUpcomingEpisodes(){
+  const section=main.querySelector('#upcoming-shows');
+  if(!section)return;
+  scheduleRequest??=getJson('/api/schedule/upcoming').catch(()=>{scheduleRequest=null;return {};});
+  void scheduleRequest.then(data=>{
+    if(!data.shows?.length||!section.isConnected)return;
+    scheduledShows=data.shows;
+    indexHomeFeed({schedule:scheduledShows});
+    if(section.contains(inlinePreview?.card))endPreview();
+    section.outerHTML=shelf('Upcoming Episodes',upcomingShows(),'/tv-shows',{upcoming:true,id:'upcoming-shows'});
+  });
 }
 function home() {
   const rows=homeFeedData||{};
@@ -731,7 +760,7 @@ function home() {
     ['New TV Releases',fillSeries(rows.newShows,newestShows.slice(0,8))],
     ['Recommended Shows',fillSeries(rows.recommendedShows,recommendedShows)],
     ['Sci-Fi & Fantasy Series',fillSeries(rows.sciFiShows,shows.filter(title=>[title.genre,...(title.genres||[])].some(genre=>['Sci-fi','Fantasy'].includes(genre))))],
-    ['Upcoming Episodes',upcomingShows(),{upcoming:true}]
+    ['Upcoming Episodes',upcomingShows(),{upcoming:true,id:'upcoming-shows'}]
   ];
   return hero()+continueWatching()+
     '<div class="home-movie-rows">'+movieRows.map(([label,items,note])=>homeMovieShelf(label,items,note)).join('')+'</div>'+freeMovieSection()+
@@ -767,6 +796,33 @@ function eventPreviewCard(event,content){
     (validPreview(event.previewVideoId)?'<div class="card-video"></div><span class="preview-state" aria-hidden="true"></span>'+
       '<div class="event-preview-controls">'+previewControls(event.previewVideoId)+'</div>':'')+'</article>';
 }
+const sportsCategories={Football:'football',Basketball:'basketball',Baseball:'baseball',Soccer:'soccer',Tennis:'tennis',
+  Golf:'golf',Hockey:'hockey',Boxing:'boxing',Concerts:'music',Awards:'star'};
+const highlightsByCountry=new Map();
+function highlightsSection(){
+  return '<section class="section home-shelf sports-highlights" data-highlights hidden></section>';
+}
+function populateHighlights(){
+  const section=main.querySelector('[data-highlights]');
+  if(!section)return;
+  const country=state.country;
+  if(!highlightsByCountry.has(country)){
+    highlightsByCountry.set(country,getJson('/api/events/highlights?'+new URLSearchParams({country})).catch(()=>{
+      highlightsByCountry.delete(country);
+      return {highlights:[]};
+    }));
+  }
+  void highlightsByCountry.get(country).then(({highlights})=>{
+    if(!section.isConnected||state.country!==country||!highlights?.length)return;
+    section.innerHTML='<div class="section-head"><div><h2>Sports Highlights</h2><p>Recent clips from official YouTube channels</p></div>'+
+      (highlights.length>1?railButtons():'')+'</div><div class="poster-grid highlights-track">'+highlights.map(item=>
+        '<article class="highlight-card"><button type="button" data-action="sport-highlight" data-value="'+escape(item.id)+'" aria-label="Watch '+escape(item.title)+'">'+
+        '<img src="'+escape(item.poster)+'" alt="" loading="lazy"><span class="highlight-play">'+icon('play')+'</span></button>'+
+        '<h3>'+escape(item.title)+'</h3><p>'+escape(item.publisher)+'</p></article>').join('')+'</div>';
+    section.dataset.sportsItems=JSON.stringify(highlights.map(({id,title,publisher})=>({id,title,publisher})));
+    section.hidden=false;
+  });
+}
 function homeEvents(){
   const active=liveEvents.filter(event=>event.status==='Live Now'&&event.playable&&event.access==='free');
   const replays=liveEvents.filter(event=>event.status==='Replays'&&event.playable&&event.access==='free').sort((a,b)=>eventTime(b)-eventTime(a));
@@ -782,8 +838,8 @@ function homeEvents(){
         '" data-value="'+escape(event.id)+'">'+label+'</button>');
     }).join('')+'</div>':'<article class="event-update-poster">'+icon('play')+
       '<h3>Live &amp; Free Events are being updated</h3><p>Check back when streaming starts.</p></article>')+
-    '<div class="event-shortcuts">'+['Football','Basketball','Baseball','Soccer','Tennis','Golf','Hockey','Boxing','Concerts','Awards'].map(category=>
-      '<a href="/sports?status=Upcoming&amp;category='+category+'" data-nav><span aria-hidden="true"></span>'+category+'</a>').join('')+'</div></div></section>';
+    '<div class="event-shortcuts">'+Object.entries(sportsCategories).map(([category,glyph])=>
+      '<a href="/sports?status=Upcoming&amp;category='+category+'" data-nav><span aria-hidden="true">'+icon(glyph)+'</span>'+category+'</a>').join('')+'</div></div>'+highlightsSection()+'</section>';
 }
 const freeMoviesByRegion=new Map();
 function freeMovieSection(full=false,source=null,trending=false){
@@ -1040,7 +1096,7 @@ function live() {
   return '<section class="page-heading"><h1>Live &amp; Sports Events</h1><p>Football, concerts, and awards. All times are local to you.</p></section><section class="section live-stage"><div class="live-screen">'+icon('play')+'<strong>No stream selected</strong><p>Choose a live event or replay from the schedule below.</p></div><aside><h2>Selected Event</h2><p>'+(liveEvents.length?'Select an event to see viewing options.':'No real broadcasts are listed. Sample events are shown for demonstration.')+'</p></aside></section><section class="section">'+search+'<div class="tabs">'+statuses.map(status=>'<button data-action="status" data-value="'+status+'" aria-pressed="'+(eventStatus===status)+'">'+status+'</button>').join('')+'</div>'+
     '<div class="tabs secondary">'+['All','Football','Concerts','Awards'].map(type=>'<button data-action="category" data-value="'+type+'" aria-pressed="'+(category===type)+'">'+type+'</button>').join('')+'</div>'+
     (selected.length?'<div class="event-grid">'+selected.slice(0,catalogLimit(params)).map(event=>eventPreviewCard(event,'<div class="event-icon">'+icon(event.icon)+'</div><small>'+(event.sample?'Sample event · ':'')+event.type+'</small><h2>'+escape(event.title)+'</h2><p>'+eventDate(event)+'</p><button class="button outline" data-action="'+(event.playable?'stream-event':'event')+'" data-value="'+event.id+'">'+(event.playable?(event.status==='Live Now'?'Watch live':'Watch replay'):'Event details')+'</button>')).join('')+'</div>':
-    (query?'<p class="empty">No events match this search.</p>':'<p class="empty">No '+(eventStatus==='Replays'?'replays':eventStatus==='Live Now'?'live events':'upcoming events')+' in this category.</p>'))+moreCatalog(params,selected.length)+'</section>';
+    (query?'<p class="empty">No events match this search.</p>':'<p class="empty">No '+(eventStatus==='Replays'?'replays':eventStatus==='Live Now'?'live events':'upcoming events')+' in this category.</p>'))+moreCatalog(params,selected.length)+'</section>'+highlightsSection();
 }
 function library() {
   const selected=(state.user?.saved||state.saved).map(titleById).filter(Boolean);
@@ -1177,7 +1233,7 @@ function releaseRemindersPanel(){
     'provider-unconfigured':'Provider feed not connected','lookup-unavailable':'Could not check provider',waiting:'Awaiting updates'
   };
   const list=reminders.map(reminder=>{
-    const title=titleById(reminder.titleId);
+    const title=titleById(reminder.titleId)||reminder.title;
     if(!title)return '';
     const status=statuses[reminder.status]||statuses.waiting;
     return '<li><div><strong>'+escape(title.title)+'</strong><small>'+releaseKinds[reminder.kind]+' · '+escape(marketName(reminder.country))+'</small>'+
@@ -1424,6 +1480,8 @@ function render() {
   const oldWidget=main.querySelector('[data-widget-id]');
   if(oldWidget)window.turnstile?.remove(oldWidget.dataset.widgetId);
   endPreview({resumeHero:false}); renderChrome(); main.innerHTML = views[route()](); connectHeroPlayer(); syncHeroOverlays(); scheduleHero(); loadFreeMovies(); loadRegionalTrending(); mountCatalogAd(route());
+  loadUpcomingEpisodes();
+  populateHighlights();
   mountHumanVerification(main.querySelector('[data-human-widget]'));
   const firebasePanel=main.querySelector('[data-firebase-auth]');
   if(lastFirebasePage!==path||firebasePanel){
@@ -1666,7 +1724,7 @@ function openSharedTitle(){
   const id=new URLSearchParams(location.search).get('title');
   if(!id)return;
   if(titleById(id)){detail(id);return;}
-  if(/^tmdb-(?:tv-)?[1-9]\d{0,11}$/.test(id))void getJson('/api/movies/'+encodeURIComponent(id)).then(({movie})=>{
+  if(/^(?:tmdb-(?:tv-)?|tvmaze-)[1-9]\d{0,11}$/.test(id))void getJson('/api/movies/'+encodeURIComponent(id)).then(({movie})=>{
     if(route()!=='/watch'||new URLSearchParams(location.search).get('title')!==id||dialog.open)return;
     indexHomeFeed({lookup:[movie]});
     detail(id);
@@ -2364,6 +2422,14 @@ const actions = {
     '<button type="button" class="button outline" data-action="settings">'+t('Language and currency')+'</button>'+installButton('plain')+(state.user?'<button type="button" class="button outline" data-action="profile">Profile</button>':'<a data-nav href="/signin">Sign In</a><a data-nav href="/signup">Get Started</a>')+'</div>','drawer'), install:installApp, title:id=>detail(id), event:eventDetail,
   signout:async()=>{try{await post('/api/auth/signout');state.user=null;state.memberships=[];state.payments=[];pendingCheckout=null;resetViewer();if(dialog.open)dialog.close();navigate('/');}catch(error){announce(error.message);}}, close:closePanel,
   mode:useMode,'voice-listen':(_,button)=>listenForClue(button),
+  'sport-highlight':(id,button)=>{
+    const items=JSON.parse(button.closest('[data-sports-items]').dataset.sportsItems);
+    const item=items.find(video=>video.id===id);
+    if(!item||!validPreview(id))return;
+    show('<h2>'+escape(item.title)+'</h2><p>'+escape(item.publisher)+' · Sports highlight</p>'+
+      '<iframe class="trailer full-player" title="'+escape(item.title)+'" src="'+playerOrigin+'/embed/'+id+
+      '?autoplay=1&amp;playsinline=1&amp;rel=0" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen></iframe>','stream');
+  },
   'stream-title':id=>openStream('title',id),'stream-event':id=>openStream('event',id),
   'confirm-quote':(_,button)=>payMembership(activeQuote,button),
   'pay-installment':(id,button)=>payMembership({id},button),

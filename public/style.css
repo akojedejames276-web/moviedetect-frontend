@@ -939,3 +939,21 @@ body:has(#dialog[open][data-panel="assistant"]) .back-to-top{bottom:auto;top:80p
 .auth-page .auth-form-column:has(#account-form) .reference-auth{margin:0;padding:0;background:transparent;border:0;box-shadow:none}
 .auth-page .auth-form-column:has(#account-form) .firebase-auth:not([hidden]){border-top:1px solid var(--line,#27414a);padding-top:16px;border-radius:0}
 .auth-page .auth-form-column:has(#account-form) .firebase-auth .stack-form{padding:12px 0 0;border:0;background:transparent}
+
+.rail-card .card-play-icon,.rail-card .release-card-action{width:36px;height:36px;min-height:36px;padding:0;display:inline-grid;place-items:center}
+.rail-card .card-play-icon svg,.rail-card .release-card-action svg{width:18px;height:18px}
+.rail-card:has(.release-card-action) .card-controls{flex-wrap:nowrap;gap:4px;left:7px;right:7px;max-width:none}
+.rail-card:has(.release-card-action) .card-controls .card-mute{display:none}
+.event-shortcuts{grid-template-columns:repeat(auto-fit,minmax(74px,1fr))}
+.event-shortcuts a span{width:43px;height:43px;border:1px solid #285454;background:#102d32;color:#69e1d3;display:grid;place-items:center}
+.event-shortcuts svg{width:24px;height:24px}
+.sports-highlights[hidden]{display:none}
+.sports-highlights .highlights-track{grid-auto-columns:clamp(200px,64vw,270px)}
+.highlight-card{border:1px solid var(--line);background:var(--panel);border-radius:12px;overflow:hidden}
+.highlight-card button{display:block;position:relative;width:100%;padding:0;background:var(--bg);border:0;aspect-ratio:16/9}
+.highlight-card img{width:100%;height:100%;object-fit:cover}
+.highlight-play{position:absolute;inset:auto auto 10px 10px;display:grid;place-items:center;width:38px;height:38px;border-radius:50%;background:#09171de8;color:#f1fffc}
+.highlight-play svg{width:21px}
+.highlight-card h3,.highlight-card p{margin:8px 12px}
+.highlight-card h3{font-size:1rem;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.highlight-card p{font-size:.8rem;color:var(--muted)}
