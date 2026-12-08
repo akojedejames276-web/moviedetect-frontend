@@ -1293,12 +1293,43 @@ function systemStatus() {
 }
 const views = {'/':home,'/detect':()=>detectBox(),'/watch':()=>watch(),'/movies':()=>watch('movie'),'/tv-shows':()=>watch('tv'),'/genres':genres,'/live':live,'/sports':live,'/library':library,'/watchlist':library,'/plans':()=>pricing(),'/pricing':referencePricing,'/profile':profile,'/signin':()=>authPage(),'/signup':()=>authPage(true),'/contact':contact,'/forgot-password':recovery,'/reset-password':recovery,'/verify-email':verifyEmail,'/recover':recovery,'/status':systemStatus};
 for (const path of Object.keys(info)) views[path]=()=>information(path);
+let adsScript;
+function mountCatalogAd(path){
+  if(typeof IntersectionObserver!=='function'||!['/','/movies','/tv-shows'].includes(path)||state.offline||state.memberships.some(member=>member.active&&!member.sandbox))return;
+  const config=document.querySelector('meta[name="moviedetect-ads"]')?.content;
+  if(!config)return;
+  const [client,slot]=config.split(' ');
+  if(!/^ca-pub-\d{16}$/.test(client)||!/^\d{5,20}$/.test(slot))return;
+  const placement=main.querySelector(path==='/'?'.home-movie-rows > .home-shelf:nth-child(2)':'.catalog-feature');
+  if(!placement)return;
+  const container=document.createElement('aside');
+  container.className='catalog-ad';
+  container.setAttribute('aria-label','Advertisement');
+  container.innerHTML='<small>Advertisement</small><ins class="adsbygoogle" data-ad-client="'+client+
+    '" data-ad-slot="'+slot+'" data-ad-format="auto" data-full-width-responsive="true"></ins>';
+  placement.after(container);
+  const observer=new IntersectionObserver(entries=>{
+    if(!entries.some(entry=>entry.isIntersecting))return;
+    observer.disconnect();
+    if(!container.isConnected)return;
+    if(!adsScript){
+      adsScript=document.createElement('script');
+      adsScript.async=true;
+      adsScript.crossOrigin='anonymous';
+      adsScript.src='https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client='+client;
+      document.head.append(adsScript);
+    }
+    try{(window.adsbygoogle=window.adsbygoogle||[]).push({});}
+    catch{container.remove();}
+  },{rootMargin:'180px'});
+  observer.observe(container);
+}
 let firebaseConfigRequest;
 let lastFirebasePage;
 function render() {
   const path=route();
   if(!state.user && ['/watchlist','/profile'].includes(path))history.replaceState(null,'','/signin?redirect='+encodeURIComponent(path));
-  endPreview({resumeHero:false}); renderChrome(); main.innerHTML = views[route()](); connectHeroPlayer(); syncHeroOverlays(); scheduleHero(); loadFreeMovies(); loadRegionalTrending();
+  endPreview({resumeHero:false}); renderChrome(); main.innerHTML = views[route()](); connectHeroPlayer(); syncHeroOverlays(); scheduleHero(); loadFreeMovies(); loadRegionalTrending(); mountCatalogAd(route());
   const firebasePanel=main.querySelector('[data-firebase-auth]');
   if(lastFirebasePage!==path||firebasePanel){
     const pageChanged=lastFirebasePage!==path;
@@ -1424,11 +1455,10 @@ function detail(id,{fromResults=false,scroll=0,focus=''}={}) {
     '<form class="episode-playback" data-episode-title="'+escape(id)+'"><label>Season <input name="season" type="number" min="0" max="999" value="1" required></label>'+
     '<label>Episode <input name="episode" type="number" min="1" max="9999" value="1" required></label>'+
     '<button class="button" type="submit">Watch Episode</button></form>':'';
-  const action=episodePicker&&!canPlay?'':canPlay?'<button type="button" class="button" data-action="detail-stream" data-value="'+id+'">'+icon('play')+' '+(resume?'Resume':title.openFilm?'Watch full film free':'Watch now')+'</button>':
-    title.sample?'<button type="button" class="button" data-action="detail-sample" data-value="'+id+'">'+icon('play')+' '+(resume?'Resume sample':t('Watch the sample'))+'</button>':
-    (capabilities.watchProviders||capabilities.finderReady||archive?'<button type="button" class="button" data-action="detail-stream" data-value="'+id+'">'+icon('play')+' Watch Now</button>':
-      official?'<button type="button" class="button" data-action="official-watch">Find where to watch</button>':'')+
-    (title.trailer?'<button type="button" class="button outline" data-action="inline-trailer" data-value="'+id+'">'+icon('play')+' Play Trailer</button>':'');
+  const watchAction=episodePicker?'':'<button type="button" class="button" data-action="detail-stream" data-value="'+escape(id)+'">'+
+    icon('play')+' '+(resume?'Resume':title.openFilm?'Watch full film free':'Watch Now')+'</button>';
+  const action=watchAction+(title.trailer?'<button type="button" class="button outline" data-action="inline-trailer" data-value="'+
+    escape(id)+'">'+icon('play')+' Play Trailer</button>':'');
   const bannerTrailer=title.trailer?'<button type="button" aria-label="Play trailer for '+escape(title.title)+'" class="banner-trailer-play" data-action="inline-trailer" data-value="'+id+'">'+icon('play')+'</button>':'';
   const rating=title.rating?'<div class="catalog-rating"><span>Catalog rating</span><strong><b aria-hidden="true">★</b> '+title.rating+'/10</strong></div>':'<p>No catalog rating available.</p>';
   const similar=titles.filter(item=>item.id!==id&&item.type===title.type&&(item.genres||[item.genre]).some(genre=>(title.genres||[title.genre]).includes(genre)))
@@ -1517,9 +1547,9 @@ function playInlineTrailer(id){
   }else media.querySelector('iframe').focus({preventScroll:true});
   dialog.scrollTop=0;
 }
-function detailPlayback(id,kind,button){
+function detailPlayback(id,button){
   detailReturn={id,fromResults:Boolean(resultReturn&&!resultReturn.chat),scroll:dialog.scrollTop,focus:button.dataset.action};
-  if(kind==='sample')play();else void openStream('title',id);
+  void openStream('title',id);
 }
 function closePanel(){
   if(detailReturn){
@@ -1591,11 +1621,6 @@ async function loadWatchOptions(id,element=modal.querySelector('.regional-provid
       '<small>Availability data provided by JustWatch via TMDB.</small>':'';
     element.innerHTML=direct+fallback;
   }catch{if(isCurrent())element.textContent='Regional providers are temporarily unavailable.';}
-}
-function play() {
-  if(!requirePlaybackAccount(play))return;
-  show('<h2>Big Buck Bunny</h2><video class="full-player" controls playsinline preload="metadata" src="/sample.mp4" poster="/art/bunny.jpg"></video><p class="subtle">Sample excerpt · © Blender Foundation · <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">CC BY 3.0</a></p>');
-  trackPlayback(modal.querySelector('video'),'bunny');
 }
 function eventDetail(id) {
   const event=events.find(item=>item.id===id);
@@ -1734,7 +1759,7 @@ async function openStream(kind,id,skip=[],episode={},requestedSource='',switched
       if(!choices.length)return;
       const current=choices.find(choice=>choice.key===data.sourceKey);
       const label=choice=>{
-        const parts=[choice.provider,choice.qualityHeight?choice.qualityHeight+'p':choice.embedOnly?'Provider quality unverified':'Quality varies'];
+        const parts=[choice.provider,choice.providerPage?'Provider page':choice.qualityHeight?choice.qualityHeight+'p':choice.embedOnly?'Provider quality unverified':'Quality varies'];
         if(choice.rating)parts.push(choice.rating.average.toFixed(1)+'/5 ('+choice.rating.votes+')');
         if(choice.subtitles)parts.push(choice.subtitles+' subtitle tracks');
         return parts.join(' · ');
@@ -1773,6 +1798,23 @@ async function openStream(kind,id,skip=[],episode={},requestedSource='',switched
         finally{button.disabled=false;}
       });
     };
+    if(source.type==='provider-page'){
+      const url=new URL(source.url);
+      if(url.protocol!=='https:'||url.username||url.password)throw new Error('Provider page unavailable.');
+      show('<header class="provider-browser-bar"><div><h2>'+escape(title)+'</h2><p>'+escape(source.provider)+
+        ' · Provider player</p></div><button class="button outline" type="button" data-provider-back>Back to title</button></header>'+
+        '<iframe class="provider-browser" title="'+escape(title)+' on '+escape(source.provider)+
+        '" referrerpolicy="strict-origin-when-cross-origin" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen></iframe>'+
+        '<button type="button" class="button outline" data-next-playback>Try another source</button>','stream');
+      slot=modal.firstElementChild;
+      const frame=modal.querySelector('iframe');
+      addPlaybackControls(frame);
+      modal.querySelector('[data-provider-back]').addEventListener('click',()=>detail(id));
+      modal.querySelector('[data-next-playback]').addEventListener('click',()=>fallback(true));
+      frame.addEventListener('error',()=>fallback(true));
+      frame.src=url.href;
+      return;
+    }
     if(source.type==='nexstream'||source.type==='vidsrc'){
       const url=new URL(source.url);
       const origin=source.type==='vidsrc'?'https://vidsrc.mov':'https://api.codespecters.com';
@@ -2204,7 +2246,7 @@ const actions = {
   },
   settings, assistant, trailer, plans:()=>show(pricing(true),'plans'),
   'mobile-menu':()=>show('<h2>MovieDetect</h2><div class="mobile-nav-links">'+routes.map((path,i)=>'<a data-nav href="'+path+'">'+t(routeNames[i])+'</a>').join('')+
-    '<button type="button" class="button outline" data-action="settings">'+t('Language and currency')+'</button>'+installButton('plain')+(state.user?'<button type="button" class="button outline" data-action="profile">Profile</button>':'<a data-nav href="/signin">Sign In</a><a data-nav href="/signup">Get Started</a>')+'</div>','drawer'), install:installApp, title:id=>detail(id), play, event:eventDetail,
+    '<button type="button" class="button outline" data-action="settings">'+t('Language and currency')+'</button>'+installButton('plain')+(state.user?'<button type="button" class="button outline" data-action="profile">Profile</button>':'<a data-nav href="/signin">Sign In</a><a data-nav href="/signup">Get Started</a>')+'</div>','drawer'), install:installApp, title:id=>detail(id), event:eventDetail,
   signout:async()=>{try{await post('/api/auth/signout');state.user=null;state.memberships=[];state.payments=[];pendingCheckout=null;resetViewer();if(dialog.open)dialog.close();navigate('/');}catch(error){announce(error.message);}}, close:closePanel,
   mode:useMode,'voice-listen':(_,button)=>listenForClue(button),
   'stream-title':id=>openStream('title',id),'stream-event':id=>openStream('event',id),
@@ -2255,8 +2297,7 @@ const actions = {
     summary.focus({preventScroll:true});
   },
     'inline-trailer':playInlineTrailer,'title-feedback':feedback,
-  'detail-stream':(id,button)=>detailPlayback(id,'stream',button),
-  'detail-sample':(id,button)=>detailPlayback(id,'sample',button),
+  'detail-stream':(id,button)=>detailPlayback(id,button),
   'copy-title':async id=>{
     try{await navigator.clipboard.writeText(shareTitleUrl(id));announce('Title link copied.');}
     catch{announce('Could not copy the link. Use another sharing option.',true);}

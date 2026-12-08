@@ -1,7 +1,8 @@
+import { pageTags,sitemap } from './seo.js';
 import { createHash,timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { createReadStream } from 'node:fs';
-import { stat } from 'node:fs/promises';
+import { readFile,stat } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { resolve,extname,sep } from 'node:path';
 import { Readable } from 'node:stream';
@@ -12,6 +13,21 @@ const formats = { '.png':'image/png', '.mjs':'text/javascript; charset=utf-8', '
 const pages = ['/', '/detect','/watch','/live','/library','/plans','/movies','/tv-shows','/genres','/sports','/pricing','/watchlist','/features','/signin','/signup','/profile','/forgot-password','/reset-password','/verify-email','/recover','/status','/help','/contact','/about','/privacy','/terms'];
 const backend=new URL(process.env.BACKEND_URL||'http://127.0.0.1:4100');
 const publicOrigin=new URL(process.env.PUBLIC_ORIGIN||process.env.RENDER_EXTERNAL_URL||'http://localhost:3000');
+const adsClient=process.env.MOVIEDETECT_ADSENSE_CLIENT||'';
+const adsSlot=process.env.MOVIEDETECT_ADSENSE_SLOT||'';
+const adsConfigured=/^ca-pub-\d{16}$/.test(adsClient)&&/^\d{5,20}$/.test(adsSlot);
+const shell=await readFile(new URL('./public/index.html',import.meta.url),'utf8');
+async function sharedTitle(url){
+  const id=url.searchParams.get('title');
+  if(url.pathname!=='/watch'||!/^[a-z0-9-]{1,80}$/.test(id||''))return null;
+  try{
+    const response=await fetch(new URL('/api/movies/'+id,backend),{
+      headers:process.env.MOVIEDETECT_PROXY_TOKEN?{'x-moviedetect-proxy':process.env.MOVIEDETECT_PROXY_TOKEN}:{},
+      signal:AbortSignal.timeout(2500)
+    });
+    return response.ok?(await response.json()).movie:null;
+  }catch{return null;}
+}
 if(!['http:','https:'].includes(backend.protocol)||backend.username||backend.password)throw new Error('BACKEND_URL must be an HTTP or HTTPS origin.');
 
 const qaPassword=process.env.MOVIEDETECT_QA_PASSWORD;
@@ -82,6 +98,21 @@ createServer(async(req,res)=>{
     }
     if(path.startsWith('/api/'))return await proxy(req,res,url);
     if (!['GET','HEAD'].includes(req.method)) return json(res,404,{error:'Not found'});
+    if(['/robots.txt','/sitemap.xml','/ads.txt'].includes(path)){
+      if(path==='/ads.txt'&&!adsConfigured)return json(res,404,{error:'Ads are not configured.'});
+      const isMap=path==='/sitemap.xml';
+      const body=isMap?sitemap(publicOrigin):path==='/ads.txt'?'google.com, '+adsClient.slice(3)+', DIRECT, f08c47fec0942fa0\n':
+        'User-agent: *\n'+(qaAuthorization?'Disallow: /\n':'Disallow: /admin\nDisallow: /api/\nSitemap: '+new URL('/sitemap.xml',publicOrigin).href+'\n');
+      res.writeHead(200,{'Content-Type':isMap?'application/xml; charset=utf-8':'text/plain; charset=utf-8'});
+      return res.end(req.method==='HEAD'?undefined:body);
+    }
+    if(pages.includes(path)){
+      const tags=pageTags(url,publicOrigin,await sharedTitle(url),Boolean(qaAuthorization));
+      const ads=adsConfigured&&!qaAuthorization?'<meta name="moviedetect-ads" content="'+adsClient+' '+adsSlot+'">':'';
+      const body=shell.replace('<title>MovieDetect</title>',()=>tags+ads);
+      res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});
+      return res.end(req.method==='HEAD'?undefined:body);
+    }
     const admin=path==='/admin'||path==='/admin/'||path.startsWith('/admin/');
     if(admin){
       res.setHeader('Cache-Control','no-store');
