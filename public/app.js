@@ -1118,7 +1118,7 @@ function authPage(signup=false) {
    '<ol><li>Create your account</li><li>Verify your email</li><li>Accept the playback agreement before your first full video</li></ol></aside>':
    '<div class="auth-intro"><a href="/" data-nav>Movie<strong>Detect</strong></a></div>';
  return '<section class="auth-page'+(signup?' signup-page':'')+'">'+intro+'<div class="auth-form-column"><form class="stack-form reference-auth" id="account-form" data-signup="'+signup+'">'+
- '<div><h1>'+heading+'</h1><p>'+(signup?'Use an email you can access. We’ll send you a verification link.':'Enter your credentials to access your account.')+'</p></div>'+
+ '<div><h1>'+heading+'</h1><p>'+(signup?'Use an email you can access so you can verify your account.':'Enter your credentials to access your account.')+'</p></div>'+
  (signup?'<label>Full name<input name="name" required maxlength="100" autocomplete="name" placeholder="Enter your full name"></label>':'')+
  '<label>Email<input name="email" type="email" required maxlength="254" autocomplete="email" placeholder="Enter your email"></label><label>Password<input name="password" type="password" required maxlength="128" '+(signup?'minlength="8"':'')+' autocomplete="'+(signup?'new-password':'current-password')+'" placeholder="'+(signup?'At least 8 characters':'Enter your password')+'"></label>'+
  (signup?'<label>Confirm password<input name="confirmation" type="password" required placeholder="Confirm your password" autocomplete="new-password"></label><label class="check-label"><input required type="checkbox"> I agree to the <a href="/terms" target="_blank" rel="noopener">Terms of Service</a> and <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>.</label>':'<a class="inline-link" href="/recover" data-nav>Forgot password?</a>')+
@@ -1261,11 +1261,13 @@ function verifyEmail(){
     (hasLink?'<form id="verify-email-form"><p>Confirm your email to finish setting up your account.</p>'+
       '<p class="form-status" role="status"></p><button class="button" type="submit">Verify email</button></form>':
       state.user?.emailVerified?'<p>Your email is verified.</p><a class="button" href="/profile" data-nav>Continue to profile</a>':
-      state.user?'<p>Open the verification link sent to <strong>'+escape(state.user.email)+'</strong>. Verification unlocks full playback and checkout.</p>'+
-      '<button type="button" class="button" data-action="verify-email-request">Send verification link</button>'+
+      state.user?'<p>Verify <strong>'+escape(state.user.email)+'</strong> to unlock full playback and checkout.</p>'+
+      (capabilities.email?'<button type="button" class="button" data-action="verify-email-request">Send verification link</button>'+
       '<p class="form-status" data-verification-status role="status"></p>':
+      '<p>Use the same email in the sign-in options below. If you create a Firebase account, follow its verification email and then sign in here with that address.</p>'):
       '<p>Open the verification link from your inbox or sign in to request another one.</p><a class="button" href="/signin" data-nav>Sign in</a>')+
-    '</div></div></section>';
+    '</div>'+(!hasLink&&state.user&&!state.user.emailVerified&&!capabilities.email?
+    '<section class="stack-form reference-auth firebase-auth" data-firebase-auth hidden></section>':'')+'</div></section>';
 }
 async function sendVerificationLink(button){
   if(button)button.disabled=true;
@@ -2741,7 +2743,7 @@ document.addEventListener('submit',async event=>{
      if(next==='/admin'){location.assign('/admin');return;}
      if(!state.user.emailVerified){
        navigate('/verify-email');
-       if(signingUp)await sendVerificationLink(main.querySelector('[data-action="verify-email-request"]'));
+       if(signingUp&&capabilities.email)await sendVerificationLink(main.querySelector('[data-action="verify-email-request"]'));
        return;
      }
      const playback=next==='watch'?pendingPlayback:null;
