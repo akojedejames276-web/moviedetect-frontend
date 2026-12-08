@@ -1770,8 +1770,7 @@ async function openStream(kind,id,skip=[],episode={},requestedSource='',switched
       show('<h2>'+escape(title)+'</h2><p class="form-status" role="status" data-provider-status>Connecting to the video player…</p>'+
         '<p class="research-player-label">Unclaimed AI Research Project</p>'+
         '<iframe class="trailer full-player" title="'+escape(title)+
-        '"'+(source.type==='vidsrc'?'':' sandbox="allow-scripts allow-same-origin allow-presentation"')+
-        ' referrerpolicy="strict-origin-when-cross-origin" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen></iframe>'+
+        '" referrerpolicy="strict-origin-when-cross-origin" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen></iframe>'+
         '<div class="detail-actions"><button class="button outline" type="button" data-reload-player>Reload player</button></div>','stream');
       slot=modal.firstElementChild;
       const frame=modal.querySelector('iframe');
