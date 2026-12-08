@@ -12,7 +12,7 @@ const content=document.querySelector('#content');
 const status=document.querySelector('#status');
 const nav=document.querySelector('nav');
 const toolbar=document.querySelector('#toolbar');
-const plans=['Free','Movies','Live','All Access'];
+const plans=['Free','Movies','Live','All Access','Standard','Premium'];
 const sources={nexstream:'NexStream',vidsrc:'VidSrc',youtube:'YouTube',mp4:'MP4',webm:'WebM',hls:'HLS'};
 const escaped=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const date=value=>value&&Number.isFinite(Date.parse(value))?new Date(value).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}):'—';
@@ -36,11 +36,13 @@ function table(headers,rows){
     '</tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map((cell,index)=>'<td data-label="'+headers[index]+'"><div>'+cell+'</div></td>').join('')+
     '</tr>').join('')+'</tbody></table></div>';
 }
-function renderOverview({stats,activity}){
+function renderOverview({stats,activity,proceeds=[]}){
   const cards={accounts:'Viewer accounts',verified:'Verified email addresses',paid:'Paid membership orders',pending:'Open support items'};
   return '<div class="cards">'+Object.entries(cards).map(([key,label])=>'<article class="card muted">'+label+'<strong>'+
     Number(stats[key]).toLocaleString()+'</strong></article>').join('')+'</div>'+
-    '<section class="panel"><h2>Recent admin activity</h2>'+(activity.length?'<ul class="list">'+activity.map(item=>
+    '<section class="panel"><h2>Recorded proceeds</h2>'+table(['Currency','Environment','Payments','Amount'],proceeds.map(item=>[
+      escaped(item.currency),item.sandbox?'Test':'Live',escaped(item.payments),escaped(new Intl.NumberFormat(undefined,{style:'currency',currency:item.currency}).format(Number(item.amount)/100))
+    ]))+'</section><section class="panel"><h2>Recent admin activity</h2>'+(activity.length?'<ul class="list">'+activity.map(item=>
     '<li><div>'+escaped(item.action)+'<div class="muted meta">'+escaped(item.target)+'</div></div><time class="muted meta">'+
     escaped(date(item.created))+'</time></li>').join('')+'</ul>':'<p class="muted">Dashboard actions will appear here.</p>')+'</section>';
 }
@@ -54,19 +56,25 @@ function renderPlayback({sources:items,integrations}){
 }
 function renderRows(rows){
   if(!rows.length)return '<div class="panel muted">No results found.</div>';
-  if(view==='accounts')return table(['Name','Email','Verification','Sessions'],rows.map(item=>[
+  if(view==='accounts')return table(['Name','Email','Verification','Playback agreement','Paid orders','Actions'],rows.map(item=>[
     escaped(item.name),escaped(item.email),badge(item.verified_at?'Verified':'Pending',item.verified_at),
+    item.agreement_at?badge(item.approved?'Approved':'Signed',Boolean(item.approved))+' '+escaped(date(item.agreement_at)):'Pending',
+    escaped(item.paid_orders),
+    (item.agreement_at?'<button class="btn" type="button" data-review-account="'+escaped(item.id)+'" data-approved="'+!item.approved+'">'+(item.approved?'Reopen agreement':'Approve agreement')+'</button> ':'')+
+    '<button class="btn" type="button" data-suspend-account="'+escaped(item.id)+'" data-suspended="'+!item.suspended+'">'+(item.suspended?'Restore account':'Suspend account')+'</button> '+
+    '<button class="btn" type="button" data-edit-account="'+escaped(item.id)+'" data-name="'+escaped(item.name)+'">Edit name</button> '+
     '<button class="btn" type="button" data-account="'+escaped(item.id)+'">Sign out all sessions</button>'
   ]));
   if(view==='catalog')return table(['Title','Type','Year','Genre','Rating'],rows.map(item=>[
     '<a href="/watch?title='+encodeURIComponent(item.id)+'">'+escaped(item.title)+' ↗</a>',
     escaped(item.type==='tv'?'TV show':'Movie'),escaped(item.year),escaped(item.genre),escaped(item.rating??'—')
   ]));
-  if(view==='billing')return table(['Account','Plan','Order','Payments','Started'],rows.map(item=>[
+  if(view==='billing')return table(['Account','Plan','Order','Payments','Started','Actions'],rows.map(item=>[
     escaped(item.email),escaped(plans[item.plan]||'Membership')+' · '+escaped(item.currency),
     badge(item.sandbox?'Sandbox':'Live',!item.sandbox)+(item.paused_at?' · Paused':'')+
       '<div class="muted meta">'+escaped(item.id)+'</div>',
-    escaped(item.payments)+' recorded'+(item.split?' · installments':''),escaped(date(item.started))
+    escaped(item.payments)+' recorded'+(item.split?' · installments':''),escaped(date(item.started)),
+    Number(item.paid)>0?'<button class="btn" type="button" data-membership="'+escaped(item.id)+'" data-pause="'+!item.paused_at+'">'+(item.paused_at?'Resume':'Pause')+'</button>':''
   ]));
   return rows.map(item=>'<article class="panel"><div class="section-head"><h2>'+escaped(item.title_id||item.email||'Support message')+
     '</h2>'+badge(item.resolved?'Resolved':'Open',!item.resolved)+'</div><p class="muted meta">'+
@@ -126,7 +134,25 @@ main.addEventListener('click',async event=>{
   if(step){page+=Number(step);return load();}
   if('refresh' in button.dataset)return load();
   let target,payload;
-  if(account){
+  if(button.dataset.suspendAccount){
+    const suspended=button.dataset.suspended==='true';
+    if(!confirm(suspended?'Suspend this account and sign out its sessions?':'Restore sign-in for this account?'))return;
+    target='account-suspension';
+    payload={id:Number(button.dataset.suspendAccount),suspended};
+  }else if(button.dataset.reviewAccount){
+    target='agreement-review';
+    payload={id:Number(button.dataset.reviewAccount),approved:button.dataset.approved==='true'};
+  }else if(button.dataset.editAccount){
+    const name=prompt('Update display name',button.dataset.name);
+    if(!name?.trim())return;
+    target='account-name';
+    payload={id:Number(button.dataset.editAccount),name};
+  }else if(button.dataset.membership){
+    const paused=button.dataset.pause==='true';
+    if(!confirm(paused?'Pause this membership?':'Resume this membership?'))return;
+    target='membership';
+    payload={id:button.dataset.membership,paused};
+  }else if(account){
     if(!confirm('Sign this viewer out of every active session?'))return;
     target='sessions';
     payload={id:Number(account)};
