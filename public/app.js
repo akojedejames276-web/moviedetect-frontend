@@ -266,7 +266,10 @@ async function refreshLiveEvents(){
   if(JSON.stringify(next)===JSON.stringify(liveEvents))return;
   liveEvents=next;
   events=liveEvents.length?liveEvents:fallbackEvents;
-  if(!dialog.open && ['/live','/sports','/library','/watchlist'].includes(route()))render();
+  if(!dialog.open&&route()==='/'){
+    const section=main.querySelector('.home-events');
+    if(section){endPreview({resumeHero:true});section.outerHTML=homeEvents();}
+  }else if(!dialog.open&&['/live','/sports','/library','/watchlist'].includes(route()))render();
 }
 function renderChrome() {
   document.documentElement.lang = state.language;
@@ -782,10 +785,24 @@ function eventPreviewCard(event,content){
       '<div class="event-preview-controls">'+previewControls(event.previewVideoId)+'</div>':'')+'</article>';
 }
 function homeEvents(){
-  const live=events.filter(item=>!item.sample&&item.status==='Live Now');
-  return '<section class="home-events"><div class="section"><div class="section-head"><div><h2>Live &amp; Free Events</h2><p>Public streams play here when available. Other events open with their official provider.</p></div><a href="/sports" data-nav>View All Events '+icon('arrow')+'</a></div>'+
-    (live.length?'<div class="event-grid">'+live.slice(0,4).map(event=>eventPreviewCard(event,'<h3>'+escape(event.title)+'</h3><button class="button" data-action="'+(event.playable?'stream-event':'event')+'" data-value="'+event.id+'">'+(event.playable?'Watch live':'Event details')+'</button>')).join('')+'</div>':'<div class="events-empty"><strong>No public live events available</strong><p>Browse the schedule for upcoming events.</p></div>')+
-    '<div class="event-shortcuts">'+['Football','Basketball','Baseball','Soccer','Tennis','Golf','Hockey','Boxing'].map(category=>'<a href="/sports?category='+category+'" data-nav><span aria-hidden="true"></span>'+category+'</a>').join('')+'</div></div></section>';
+  const active=liveEvents.filter(event=>event.status==='Live Now'&&event.playable&&event.access==='free');
+  const replays=liveEvents.filter(event=>event.status==='Replays'&&event.playable&&event.access==='free').sort((a,b)=>eventTime(b)-eventTime(a));
+  const upcoming=liveEvents.filter(event=>event.status==='Upcoming').sort((a,b)=>eventTime(a)-eventTime(b));
+  const featured=[...active,...upcoming,...replays].slice(0,4);
+  const openFilms=movies.filter(movie=>movie.openFilm&&playable.includes(movie.id)).slice(0,4);
+  return '<section class="home-events"><div class="section"><div class="section-head"><div><h2>Live &amp; Free Events</h2><p>'+
+    (active.length?'Watch free live broadcasts and browse the event schedule.':'Browse upcoming events and free replays as they become available.')+
+    '</p></div><a href="/sports?status=Upcoming" data-nav>View All Events '+icon('arrow')+'</a></div>'+
+    (featured.length?'<div class="event-grid">'+featured.map(event=>{
+      const label=event.status==='Live Now'?'Watch live':event.status==='Replays'?'Watch replay':'Event details';
+      return eventPreviewCard(event,'<small>'+escape(event.status)+' · '+escape(event.type)+'</small><h3>'+escape(event.title)+
+        '</h3><p>'+eventDate(event)+'</p><button class="button" data-action="'+(event.playable?'stream-event':'event')+
+        '" data-value="'+escape(event.id)+'">'+label+'</button>');
+    }).join('')+'</div>':'<div class="events-empty"><strong>The event schedule is currently empty</strong>'+
+      '<p>Check back for upcoming broadcasts.</p></div>'+
+      (openFilms.length?'<section class="section"><h3>Free films to watch now</h3>'+cards(openFilms)+'</section>':''))+
+    '<div class="event-shortcuts">'+['Football','Basketball','Baseball','Soccer','Tennis','Golf','Hockey','Boxing','Concerts','Awards'].map(category=>
+      '<a href="/sports?status=Upcoming&amp;category='+category+'" data-nav><span aria-hidden="true"></span>'+category+'</a>').join('')+'</div></div></section>';
 }
 const freeMoviesByRegion=new Map();
 function freeMovieSection(full=false,source=null,trending=false){
@@ -865,7 +882,24 @@ function loadRegionalTrending(){
 function loadFreeMovies(){
   for(const section of main.querySelectorAll('[data-free-movies]'))loadFreeMovieSection(section);
 }
-const filmIndustries={Hollywood:'US',Nollywood:'NG',Bollywood:'IN'};
+const filmIndustries={Hollywood:'US',Nollywood:'NG',Bollywood:'IN',Lollywood:'PK',
+  'Korean cinema':'KR','Japanese cinema':'JP','French cinema':'FR','British cinema':'GB',
+  'Chinese cinema':'CN','German cinema':'DE','Italian cinema':'IT','Mexican cinema':'MX',
+  'Canadian cinema':'CA','South African cinema':'ZA','Turkish cinema':'TR'};
+const catalogPageSize=24;
+function catalogLimit(params){
+  const page=Number(params.get('page'));
+  return catalogPageSize*(Number.isSafeInteger(page)&&page>0?Math.min(page,500):1);
+}
+function moreCatalog(params,count){
+  const limit=catalogLimit(params);
+  if(count<=limit)return '';
+  return '<button type="button" class="button outline" data-action="more-catalog">Load more</button>';
+}
+function catalogSort(params){
+  return '<select name="sort" aria-label="Sort results"><option value="">Newest first</option><option value="az" '+
+    (params.get('sort')==='az'?'selected':'')+'>A–Z</option></select>';
+}
 function loadFreeMovieSection(section){
   const scope=section.dataset.freeScope;
   const request=scope==='youtube'?
@@ -937,30 +971,36 @@ function watch(kind='all') {
   const rating=params.get('rating')||'';
   const genre=params.get('genre');
   const production=params.get('country')||'';
+  const industry=params.get('industry')||'';
+  const alphabetical=params.get('sort')==='az';
+  const limit=catalogLimit(params);
   const free=params.get('free')==='1';
   if(free&&kind==='all')return freeMovieSection(true,params.get('source'));
   const upcomingOnly=params.get('upcoming')==='1';
   const countryNames=new Intl.DisplayNames(state.language,{type:'region'});
   const countryOptions=[...new Set(items.flatMap(title=>title.productionCountries||[]))]
     .sort((a,b)=>countryNames.of(a).localeCompare(countryNames.of(b),state.language));
-  const selected=items.filter(title=>(!upcomingOnly||releaseDate(title)>=new Date().toISOString().slice(0,10))&&(active==='All'||title.genre===active||(title.sample&&active==='Playable sample')) &&
+  const selected=items.filter(title=>(!upcomingOnly||releaseDate(title)>=new Date().toISOString().slice(0,10))&&(active==='All'||title.genre===active||title.genres?.includes(active)||(title.sample&&active==='Playable sample')) &&
     (!genre||title.genre===genre||title.genres?.includes(genre)) && (!year||title.year===Number(year)) && (!rating||(title.rating||0)>=Number(rating)) &&
-    (!production||title.productionCountries?.includes(production))&&(!free||title.sample||title.freeProvider?.market===state.country) && (!query||[title.title,title.description,title.genre,title.cast,title.clues,...(title.productionCountries||[]).flatMap(code=>[code,countryNames.of(code)])].join(' ').toLowerCase().includes(query.toLowerCase())));
+    (!production||title.productionCountries?.includes(production))&&(!industry||title.productionCountries?.includes(filmIndustries[industry]))&&(!free||title.sample||title.freeProvider?.market===state.country) && (!query||[title.title,title.description,title.genre,title.cast,title.clues,...(title.productionCountries||[]).flatMap(code=>[code,countryNames.of(code)])].join(' ').toLowerCase().includes(query.toLowerCase()))).sort((a,b)=>{
+      const byName=a.title.localeCompare(b.title,state.language);
+      return alphabetical?byName:b.year-a.year||byName;
+    });
   const options=(values,current)=>values.map(value=>'<option '+(value===current?'selected':'')+'>'+value+'</option>').join('');
-  const browseShelves=active==='All' && !genre && !query && !year && !rating && !production && !free && !upcomingOnly;
+  const browseShelves=active==='All' && !genre && !query && !year && !rating && !production && !industry && !alphabetical && !free && !upcomingOnly;
   const catalogContent=kind==='tv' && browseShelves
     ? shelf('Trending TV Shows',trendingShows,'/tv-shows',{id:'trending-shows'})+
       shelf('New Releases',newestShows.slice(0,9),'/tv-shows',{id:'new-shows'})+
       shelf('Recommended Shows',recommendedShows,'/tv-shows',{id:'recommended-shows'})+
       shelf('Upcoming Episodes',upcomingShows(),'/tv-shows',{upcoming:true,id:'upcoming-shows'})+
-      '<section class="section"><h2>All TV Shows</h2>'+cards(shows)+'</section>'
+      '<section class="section"><h2>All TV Shows</h2>'+cards(selected.slice(0,limit))+moreCatalog(params,selected.length)+'</section>'
     : kind==='movie' && browseShelves
     ? shelf('Trending Now',trendingMovies,'/movies',{id:'regional-trending'})+
       shelf('New Releases',newMovies())+
       shelf('Coming Soon',upcomingMovies(),'/movies?upcoming=1',{upcoming:true,id:'coming-soon'})+
       shelf('Top Rated',sortedMovies.slice(0,9))+
-      '<section class="section"><h2>All Movies</h2>'+cards(movies)+'</section>'
-    : '<section class="section catalog-results">'+(selected.length?cards(selected,{upcoming:upcomingOnly}):'<p class="empty">No titles match these filters. Try another search.</p>')+'</section>';
+      '<section class="section"><h2>All Movies</h2>'+cards(selected.slice(0,limit))+moreCatalog(params,selected.length)+'</section>'
+    : '<section class="section catalog-results">'+(selected.length?cards(selected.slice(0,limit),{upcoming:upcomingOnly})+moreCatalog(params,selected.length):'<p class="empty">No titles match these filters. Try another search.</p>')+'</section>';
   const heading=upcomingOnly?'Coming Soon':free?'Watch Free':kind==='tv'?'TV Shows':kind==='movie'?'Discover Movies':t('Explore the catalog');
   const intro=kind==='tv'?'Find series by title, story clues, mood, and watch interest.':'Search movie titles and clues, then open trailers and available watch options.';
   const featured=kind!=='all'?hero(heading):'';
@@ -970,11 +1010,14 @@ function watch(kind='all') {
     '<form id="catalog-search" class="catalog-search"><div class="catalog-query"><input name="q" type="search" aria-label="Search catalog" placeholder="'+(kind==='tv'?'Filter loaded TV shows…':'Describe a scene, title, actor, or mood…')+'" value="'+escape(query)+'"><button class="button">'+icon('search')+' Search</button></div>'+
     '<div class="catalog-selects"><select name="genre" aria-label="Genre"><option value="">All Genres</option>'+options(filters.filter(value=>value!=='All' && value!=='Playable sample'),genre || (active==='All'?'':active))+'</select>'+
     '<select name="year" aria-label="Year"><option value="">All Years</option>'+options([...new Set(items.map(title=>String(title.year)))].sort().reverse(),year)+'</select>'+
-    '<select name="rating" aria-label="Minimum rating"><option value="">All Ratings</option>'+options(['1','2','3','4','5','6','7','8','9'],rating)+'</select>'+
+    '<select name="rating" aria-label="Minimum rating"><option value="">All Ratings</option>'+options(['1','2','3','4','5','6','7','8','9','10'],rating)+'</select>'+
     '<select name="country" aria-label="Production country"><option value="">All Countries</option>'+countryOptions.map(code=>'<option value="'+code+'" '+(production===code?'selected':'')+'>'+escape(countryNames.of(code))+'</option>').join('')+'</select>'+
+    '<select name="industry" aria-label="Film industry"><option value="">All Film Industries</option>'+
+    options(Object.keys(filmIndustries).filter(name=>countryOptions.includes(filmIndustries[name])).sort((a,b)=>a.localeCompare(b)),industry)+
+    '</select>'+catalogSort(params)+
     '<button type="submit" class="button outline">Apply filters</button></div></form>'+
     (kind==='all'?'<div class="tabs"><button data-action="filter" data-value="Playable sample" aria-pressed="'+(active==='Playable sample')+'">Playable sample</button></div>':'')+
-    (query||genre||year||rating||production||free||upcomingOnly?'<a class="inline-link clear-catalog" data-nav href="'+route()+'">Clear search and filters</a>':'')+
+    (query||genre||year||rating||production||industry||alphabetical||free||upcomingOnly?'<a class="inline-link clear-catalog" data-nav href="'+route()+'">Clear search and filters</a>':'')+
     '</div></section>'+catalogContent+(state.user&&browseShelves?recommendationSection(kind):'');
 }
 
@@ -993,14 +1036,24 @@ function genres() {
     '<section class="section genres-grid reference-genres">'+list.map((genre,i)=>'<a class="genre-tile genre-'+i%8+'" href="/genres?genre='+encodeURIComponent(genre)+'" data-nav>'+genre+'</a>').join('')+'</section>';
   return '<section class="reference-band genre-banner"><div class="page-heading reference-intro"><h1>Browse by Genre</h1><p>Explore movies by mood, category, and story style.</p></div></section>'+options;
 }
-const eventDate=event=>new Intl.DateTimeFormat(state.language,{dateStyle:'medium',timeStyle:'short'}).format(new Date(event.start || eventStart.getTime()+event.hours*3600000));
+const eventTime=event=>event.start?Date.parse(event.start):eventStart.getTime()+event.hours*3600000;
+const eventDate=event=>new Intl.DateTimeFormat(state.language,{dateStyle:'medium',timeStyle:'short'}).format(eventTime(event));
 function live() {
-  const category=new URLSearchParams(location.search).get('category')||state.category;
-  const selected=events.filter(event=>(category==='All'||event.type===category||category==='Soccer'&&event.type==='Football')&&event.status===state.eventStatus);
-  return '<section class="page-heading"><h1>Live &amp; Sports Events</h1><p>Football, concerts, and awards. All times are local to you.</p></section><section class="section live-stage"><div class="live-screen">'+icon('play')+'<strong>No stream selected</strong><p>Choose a live event or replay from the schedule below.</p></div><aside><h2>Selected Event</h2><p>'+(liveEvents.length?'Select an event to see viewing options.':'Public streams are unavailable. The schedule below shows sample events.')+'</p></aside></section><section class="section"><div class="tabs">'+['Live Now','Upcoming','Replays'].map(status=>'<button data-action="status" data-value="'+status+'" aria-pressed="'+(state.eventStatus===status)+'">'+status+'</button>').join('')+'</div>'+
+  const params=new URLSearchParams(location.search);
+  const category=params.get('category')||state.category;
+  const statuses=['Live Now','Upcoming','Replays'];
+  const requestedStatus=params.get('status');
+  const eventStatus=statuses.includes(requestedStatus)?requestedStatus:state.eventStatus;
+  const query=params.get('q')||'';
+  const selected=events.filter(event=>(category==='All'||event.type===category||category==='Soccer'&&event.type==='Football')&&
+    (query?[event.title,event.type,event.note].join(' ').toLowerCase().includes(query.toLowerCase()):event.status===eventStatus))
+    .sort((a,b)=>params.get('sort')==='az'?a.title.localeCompare(b.title):eventTime(b)-eventTime(a)||a.title.localeCompare(b.title));
+  const search='<form id="catalog-search" class="catalog-search"><div class="catalog-query"><input type="search" name="q" aria-label="Search events" placeholder="Search events" value="'+
+    escape(query)+'"><button class="button">Search</button>'+catalogSort(params)+'</div></form>';
+  return '<section class="page-heading"><h1>Live &amp; Sports Events</h1><p>Football, concerts, and awards. All times are local to you.</p></section><section class="section live-stage"><div class="live-screen">'+icon('play')+'<strong>No stream selected</strong><p>Choose a live event or replay from the schedule below.</p></div><aside><h2>Selected Event</h2><p>'+(liveEvents.length?'Select an event to see viewing options.':'No real broadcasts are listed. Sample events are shown for demonstration.')+'</p></aside></section><section class="section">'+search+'<div class="tabs">'+statuses.map(status=>'<button data-action="status" data-value="'+status+'" aria-pressed="'+(eventStatus===status)+'">'+status+'</button>').join('')+'</div>'+
     '<div class="tabs secondary">'+['All','Football','Concerts','Awards'].map(type=>'<button data-action="category" data-value="'+type+'" aria-pressed="'+(category===type)+'">'+type+'</button>').join('')+'</div>'+
-    (selected.length?'<div class="event-grid">'+selected.map(event=>eventPreviewCard(event,'<div class="event-icon">'+icon(event.icon)+'</div><small>'+(event.sample?'Sample event · ':'')+event.type+'</small><h2>'+escape(event.title)+'</h2><p>'+eventDate(event)+'</p><button class="button outline" data-action="'+(event.playable?'stream-event':'event')+'" data-value="'+event.id+'">'+(event.playable?(event.status==='Live Now'?'Watch live':'Watch replay'):'Event details')+'</button>')).join('')+'</div>':
-    '<p class="empty">No '+(state.eventStatus==='Replays'?'replays':state.eventStatus==='Live Now'?'live events':'upcoming events')+' in this category.</p>')+'</section>';
+    (selected.length?'<div class="event-grid">'+selected.slice(0,catalogLimit(params)).map(event=>eventPreviewCard(event,'<div class="event-icon">'+icon(event.icon)+'</div><small>'+(event.sample?'Sample event · ':'')+event.type+'</small><h2>'+escape(event.title)+'</h2><p>'+eventDate(event)+'</p><button class="button outline" data-action="'+(event.playable?'stream-event':'event')+'" data-value="'+event.id+'">'+(event.playable?(event.status==='Live Now'?'Watch live':'Watch replay'):'Event details')+'</button>')).join('')+'</div>':
+    (query?'<p class="empty">No events match this search.</p>':'<p class="empty">No '+(eventStatus==='Replays'?'replays':eventStatus==='Live Now'?'live events':'upcoming events')+' in this category.</p>'))+moreCatalog(params,selected.length)+'</section>';
 }
 function library() {
   const selected=(state.user?.saved||state.saved).map(titleById).filter(Boolean);
@@ -1673,9 +1726,9 @@ async function openStream(kind,id,skip=[],episode={},requestedSource='',switched
       show('<h2>'+escape(title)+'</h2><p>'+escape(data.error)+'</p><button type="button" data-action="plans" class="button">Explore plans</button>');
       return;
     }
-    if(response.status===404){
+    if(response.status===404||response.status===503){
       const canListProviders=kind!=='event'&&capabilities.watchProviders;
-      const heading=skip.length?'No alternate in-app stream found':'In-app playback unavailable';
+      const heading=response.status===503?'Source check incomplete':skip.length?'No alternate in-app stream found':'In-app playback unavailable';
       show('<h2>'+escape(title)+'</h2><section class="playback-unavailable"><h3>'+heading+'</h3>'+
         '<p role="status">'+escape(data.error)+'</p><div class="detail-actions">'+
         '<button type="button" class="button" data-check-playback>Check again</button>'+
@@ -1713,7 +1766,6 @@ async function openStream(kind,id,skip=[],episode={},requestedSource='',switched
     };
     measurePlayback('finder-response',watchStarted);
     let switched=false;
-    let nextSource;
     const isCurrent=()=>dialog.open&&modal.firstElementChild===slot;
     const stopCheck=()=>{
       if(!isCurrent())return;
@@ -1732,27 +1784,8 @@ async function openStream(kind,id,skip=[],episode={},requestedSource='',switched
       switched=true;
       const video=modal.querySelector('video');
       const position=video&&Number.isFinite(video.currentTime)?Math.floor(video.currentTime):null;
-      void openStream(kind,id,[...skip,data.sourceKey],episode,nextSource||'',position);
+      void openStream(kind,id,[...skip,data.sourceKey],episode,'',position);
       return true;
-    };
-    const prefetchFallback=async status=>{
-      const query=new URLSearchParams(params);
-      query.delete('source');
-      query.set('skip',[...skip,data.sourceKey].join(','));
-      query.set('retry','1');
-      try{
-        const response=await fetch('/api/playback?'+query);
-        if(!isCurrent())return;
-        if(response.ok){
-          const options=await response.json();
-          if(!isCurrent())return;
-          nextSource=options.requiresSelection?null:options.sourceKey;
-          status.textContent=options.requiresSelection?'An alternate embed is available for manual selection.':
-            'If playback has stalled, select Reload player to open another source.';
-        }else if(response.status===404){
-          status.textContent='The Finder found no alternate stream. You can select Reload player to check again.';
-        }
-      }catch{}
     };
     const addPlaybackControls=media=>{
       const choices=data.sources||[];
@@ -1823,7 +1856,8 @@ async function openStream(kind,id,skip=[],episode={},requestedSource='',switched
         '<p class="research-player-label">Unclaimed AI Research Project</p>'+
         '<iframe class="trailer full-player" title="'+escape(title)+
         '" referrerpolicy="strict-origin-when-cross-origin" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen></iframe>'+
-        '<div class="detail-actions"><button class="button outline" type="button" data-reload-player>Reload player</button></div>','stream');
+        '<div class="detail-actions"><button class="button outline" type="button" data-reload-player>Reload player</button>'+
+        '<button class="button outline" type="button" data-fullscreen-player>Fullscreen</button></div>','stream');
       slot=modal.firstElementChild;
       const frame=modal.querySelector('iframe');
       addPlaybackControls(frame);
@@ -1841,8 +1875,17 @@ async function openStream(kind,id,skip=[],episode={},requestedSource='',switched
       });
       frame.addEventListener('error',()=>fallback(true));
       modal.querySelector('[data-reload-player]').addEventListener('click',()=>fallback(true));
+      modal.querySelector('[data-fullscreen-player]').addEventListener('click',async ()=>{
+        try{
+          if(document.fullscreenElement===frame)await document.exitFullscreen();
+          else if(frame.requestFullscreen)await frame.requestFullscreen();
+          else if(frame.webkitRequestFullscreen)frame.webkitRequestFullscreen();
+          else throw new Error('Unsupported fullscreen');
+        }catch{
+          status.textContent='Fullscreen is unavailable in this browser. Try the control inside the video player.';
+        }
+      });
       load();
-      checkAfterDelay(()=>prefetchFallback(status));
       return;
     }
     if(source.type==='youtube'){
@@ -2276,7 +2319,22 @@ const actions = {
   },
   'more-free-movies':(page,button)=>loadMoreFreeMovies(Number(page),button),
   'rail-prev':(_,button)=>moveRail(button,-1), 'rail-next':(_,button)=>moveRail(button,1),
-  filter:value=>{ state.filter=value; const url=new URL(location.href); if(url.searchParams.has('genre')) {url.searchParams.delete('genre');history.replaceState(null,'',url);} render(); }, category:value=>{ state.category=value; const url=new URL(location.href);url.searchParams.delete('category');history.replaceState(null,'',url);render(); }, status:value=>{ state.eventStatus=value; render(); },
+  'more-catalog':()=>{
+    const url=new URL(location.href);
+    url.searchParams.set('page',String(catalogLimit(url.searchParams)/catalogPageSize+1));
+    history.replaceState(null,'',url);
+    const scroll=window.scrollY;
+    render();
+    window.scrollTo(0,scroll);
+  },
+  filter:value=>{ state.filter=value; const url=new URL(location.href); if(url.searchParams.has('genre')) {url.searchParams.delete('genre');history.replaceState(null,'',url);} render(); }, category:value=>{ state.category=value; const url=new URL(location.href);url.searchParams.delete('category');history.replaceState(null,'',url);render(); }, status:value=>{
+    state.eventStatus=value;
+    const url=new URL(location.href);
+    url.searchParams.set('status',value);
+    url.searchParams.delete('page');
+    history.replaceState(null,'',url);
+    render();
+  },
   save:saveTitle,'result-save':saveTitle,
   'result-title':openResultView,'result-info':openResultView,'result-watch':openResultView,
   'result-refine':refineWithAssistant,
@@ -2546,6 +2604,7 @@ document.addEventListener('submit',async event=>{
   if(form.id==='catalog-search'){
    event.preventDefault(); const params=new URLSearchParams(location.search);
    state.filter='All';
+   params.delete('page');
    for(const [key,value] of new FormData(form)) {if(value.trim()) params.set(key,value.trim()); else params.delete(key);}
    navigate(location.pathname+(params.size?'?'+params:'')); return;
   }
