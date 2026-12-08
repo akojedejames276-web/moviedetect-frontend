@@ -308,7 +308,11 @@ const catalogFeatures={
   '/tv-shows':[{id:'severance',image:'severance'}]
 };
 function heroFeatures(){
-  if(route()==='/')return (homeFeedData?.hero||[]).map(movie=>({id:movie.id,art:movie.backdropUrl||movie.posterUrl}));
+  if(route()==='/'){
+    const upcomingWithTrailers=(homeFeedData?.hero||[]).filter(movie=>titleById(movie.id)?.trailer);
+    if(upcomingWithTrailers.length)return upcomingWithTrailers.map(movie=>({id:movie.id,art:movie.backdropUrl||movie.posterUrl}));
+    return features.filter(feature=>titleById(feature.id)?.trailer);
+  }
   return catalogFeatures[route()]||features;
 }
 function currentFeature(){const list=heroFeatures();return list[state.hero%list.length];}
@@ -333,7 +337,7 @@ function heroVisual() {
 function heroTitle() {
   const title=featuredTitle();
   if(!title)return '';
-  return '<div class="hero-title-overlay" data-hero-overlay="title">'+heroDismiss('title','Hide featured movie details')+'<button type="button" class="hero-title-card" data-action="title" data-value="'+title.id+'"><span class="eyebrow">'+(route()==='/'?'Upcoming release':'Now discovering')+'</span>'+
+  return '<div class="hero-title-overlay" data-hero-overlay="title">'+heroDismiss('title','Hide featured movie details')+'<button type="button" class="hero-title-card" data-action="title" data-value="'+title.id+'"><span class="eyebrow">'+(route()==='/'&&releaseDate(title)>new Date().toISOString().slice(0,10)?'Upcoming release':'Now discovering')+'</span>'+
     '<strong>'+escape(title.title)+'</strong><span class="hero-description">'+escape(title.description)+'</span><span class="metadata">'+(title.releaseDate?releaseDateLabel(title.releaseDate):title.year)+
     ' <span>·</span> '+title.genre+(title.rating?' <span>·</span> '+title.rating+'/10':'')+'</span></button></div>';
 }
@@ -410,7 +414,7 @@ function scheduleHero() {
   if(!document.querySelector('#featured') || heroFeatures().length<2 || !heroPlayback.playing || heroPlayback.expanded || inlinePreview || hoverFilm || dialog.open || document.hidden) return;
   heroPlayback.timer=setTimeout(()=>{
     state.hero=(state.hero+1)%heroFeatures().length;
-    refreshHero(['.hero-visual','.hero-title-overlay']);
+    refreshHero();
     scheduleHero();
   },11000);
 }
@@ -1621,6 +1625,7 @@ async function openStream(kind,id,skip=[],episode={},requestedSource='',switched
     const progress=switchedAt??(kind==='title'?Math.floor(resumePosition(id)):0);
     const params=new URLSearchParams({kind,id,country:state.country,skip:skip.join(','),progress,...episode});
     if(requestedSource)params.set('source',requestedSource);
+    if(skip.length&&!requestedSource)params.set('retry','1');
     const response=await fetch('/api/playback?'+params);
     const data=await response.json();
     if(!dialog.open || modal.firstElementChild!==slot)return;
@@ -1647,8 +1652,8 @@ async function openStream(kind,id,skip=[],episode={},requestedSource='',switched
     };
     measurePlayback('finder-response',watchStarted);
     let switched=false;
-    const fallback=()=>{
-      if(!data.hasFallback||switched||!dialog.open||modal.firstElementChild!==slot)return false;
+    const fallback=(force=false)=>{
+      if((!data.hasFallback&&force!==true)||switched||!dialog.open||modal.firstElementChild!==slot)return false;
       switched=true;
       void openStream(kind,id,[...skip,data.sourceKey],episode);
       return true;
@@ -1675,7 +1680,7 @@ async function openStream(kind,id,skip=[],episode={},requestedSource='',switched
       controls.querySelector('[data-select-source]')?.addEventListener('change',event=>{
         const next=event.target.value;
         const position=media instanceof HTMLVideoElement?Math.floor(media.currentTime):null;
-        void openStream(kind,id,[],episode,next,position);
+        void openStream(kind,id,skip,episode,next,position);
       });
       controls.querySelector('[data-rate-source]')?.addEventListener('submit',async event=>{
         event.preventDefault();
@@ -1705,8 +1710,7 @@ async function openStream(kind,id,skip=[],episode={},requestedSource='',switched
         '<p class="research-player-label">Unclaimed AI Research Project</p>'+
         '<iframe class="trailer full-player" title="'+escape(title)+
         '" sandbox="allow-scripts allow-same-origin allow-presentation" referrerpolicy="strict-origin-when-cross-origin" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen></iframe>'+
-        '<div class="detail-actions"><button class="button outline" type="button" data-reload-player>Reload player</button>'+
-        (data.hasFallback?'<button class="button outline" type="button" data-next-playback>Try another source</button>':'')+'</div>','stream');
+        '<div class="detail-actions"><button class="button outline" type="button" data-reload-player>Reload player</button></div>','stream');
       slot=modal.firstElementChild;
       const frame=modal.querySelector('iframe');
       addPlaybackControls(frame);
@@ -1720,13 +1724,12 @@ async function openStream(kind,id,skip=[],episode={},requestedSource='',switched
       frame.addEventListener('load',()=>{
         if(frameStarted===undefined)return;
         measurePlayback('embed-loaded',frameStarted);
-        status.textContent='Press Play in the player if the movie does not start automatically.';
+        status.textContent='Press Play in the player. If it stalls, Reload player searches for another source.';
       });
       frame.addEventListener('error',()=>{
         if(!fallback())status.textContent='The video player could not load. Try Reload player.';
       });
-      modal.querySelector('[data-reload-player]').addEventListener('click',load);
-      modal.querySelector('[data-next-playback]')?.addEventListener('click',fallback);
+      modal.querySelector('[data-reload-player]').addEventListener('click',()=>fallback(true));
       load();
       return;
     }
