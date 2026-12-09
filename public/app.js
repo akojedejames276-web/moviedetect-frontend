@@ -467,6 +467,7 @@ window.addEventListener('message',event=>{
     else{
       const playbackState=message?.event==='onStateChange'?message.info:message?.info?.playerState;
       const transition={0:'stopped',1:'playing',2:'stopped',3:'buffering'}[playbackState];
+      if(message?.info?.duration)fullPlayer.dispatchEvent(new CustomEvent('provider-duration',{detail:message.info.duration}));
       if(transition)fullPlayer.dispatchEvent(new Event('provider-'+transition));
     }
     return;
@@ -1189,7 +1190,7 @@ function pricing(inPopup=false) {
         tier.id+'">Choose '+escape(tier.name)+'</button></article>';
     }).join('')+'</div><section class="section comparison-faq">'+
     '<article><h2>How does billing work?</h2><p>Passes end at the close of the selected term. Quarterly and yearly plans can be paid upfront or in three installments.</p></article>'+
-    '<article><h2>What can I watch?</h2><p>Full playback depends on source permission, your region, and title availability. Separate provider subscriptions may apply.</p></article>'+
+    '<article><h2>What can I watch?</h2><p>Sign in to watch available full movies and shows that are at least 12 years old and rated below 5 out of 10. For TV, eligibility is based on the series premiere and rating. Provider availability can vary.</p></article>'+
     '</section></section>';
 }
 function referencePricing(){return pricing();}
@@ -1911,7 +1912,7 @@ async function openStream(kind,id,skip=[],episode={},requestedSource='',switched
     if(!response.ok)throw new Error(data.error);
     if(data.requiresSelection){
       show('<h2>'+escape(title)+'</h2><section class="playback-unavailable"><h3>Choose a playback source</h3>'+
-        '<p>The Finder found an embed that requires manual selection.</p><div class="detail-actions">'+
+        '<p>These providers control their own players. The Finder could not confirm that they have the full video.</p><div class="detail-actions">'+
         data.sources.map(choice=>'<button type="button" class="button outline" data-manual-source="'+escape(choice.key)+'">'+
           escape(choice.provider)+' · Playback unverified</button>').join('')+'</div>'+'</section>');
       for(const button of modal.querySelectorAll('[data-manual-source]'))button.addEventListener('click',()=>
@@ -1956,6 +1957,14 @@ async function openStream(kind,id,skip=[],episode={},requestedSource='',switched
       const position=video&&Number.isFinite(video.currentTime)?Math.floor(video.currentTime):null;
       void openStream(kind,id,[...skip,data.sourceKey],episode,'',position);
       return true;
+    };
+    const rejectShortVideo=duration=>{
+      const expected=data.expectedDurationSeconds;
+      if(!isCurrent()||!Number.isFinite(duration)||duration<=0||!expected||
+        duration>=expected-Math.max(90,expected*.25))return;
+      if(data.hasFallback&&fallback())return;
+      stopCheck();
+      show('<h2>'+escape(title)+'</h2><p role="status">This source only has a shorter clip. The Finder could not verify a full video.</p>');
     };
     const addPlaybackControls=media=>{
       const choices=data.sources||[];
@@ -2041,7 +2050,7 @@ async function openStream(kind,id,skip=[],episode={},requestedSource='',switched
       frame.addEventListener('load',()=>{
         if(frameStarted===undefined)return;
         measurePlayback('embed-loaded',frameStarted);
-        status.textContent='Press Play in the player. If it stalls, Reload player searches for another source.';
+        status.textContent='The provider controls this player. If it shows a preview or stalls, choose Reload player to search for another source.';
       });
       frame.addEventListener('error',()=>fallback(true));
       modal.querySelector('[data-reload-player]').addEventListener('click',()=>fallback(true));
@@ -2068,12 +2077,13 @@ async function openStream(kind,id,skip=[],episode={},requestedSource='',switched
       slot=modal.firstElementChild;
       const iframe=modal.querySelector('iframe');
       if(data.hasFallback)iframe.insertAdjacentHTML('afterend','<button class="button outline" type="button" data-next-playback>Try another source</button>');
-      modal.querySelector('[data-next-playback]')?.addEventListener('click',fallback);
+      modal.querySelector('[data-next-playback]')?.addEventListener('click',()=>fallback());
       addPlaybackControls(iframe);
       iframe.addEventListener('error',()=>fallback(true),{once:true});
       iframe.addEventListener('provider-playing',stopCheck);
       iframe.addEventListener('provider-playing',()=>measurePlayback('playing'),{once:true});
       iframe.addEventListener('provider-stopped',stopCheck);
+      iframe.addEventListener('provider-duration',event=>rejectShortVideo(event.detail));
       iframe.addEventListener('provider-buffering',()=>checkAfterDelay(()=>fallback(true)));
       checkAfterDelay(()=>fallback(true));
       iframe.addEventListener('load',()=>{
@@ -2105,6 +2115,7 @@ async function openStream(kind,id,skip=[],episode={},requestedSource='',switched
     slot=modal.firstElementChild;
     const video=modal.querySelector('video');
     addPlaybackControls(video);
+    video.addEventListener('loadedmetadata',()=>rejectShortVideo(video.duration),{once:true});
     if(switchedAt>0)video.addEventListener('loadedmetadata',()=>{
       if(switchedAt<video.duration)video.currentTime=switchedAt;
     },{once:true});
