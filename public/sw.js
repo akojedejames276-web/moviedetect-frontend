@@ -1,6 +1,6 @@
-const cacheName='moviedetect-shell-v69';
+const cacheName='moviedetect-shell-v70';
 const assets=[
-  '/','/offline.html','/app.js','/style.css','/info.js','/install-prompt.js','/media.js',
+  '/','/offline.html','/startup.js','/app.js','/style.css','/info.js','/install-prompt.js','/media.js',
   '/media-index.json','/viewer-sync.js','/icon.svg','/icon-192.png','/icon-512.png','/manifest.webmanifest'
 ];
 const offlinePages=new Set(['/','/detect','/watch','/movies','/tv-shows','/genres','/about','/help','/features','/privacy','/terms','/playback-agreement','/copyright']);

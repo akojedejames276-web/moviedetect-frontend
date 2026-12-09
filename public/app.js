@@ -6,7 +6,11 @@ const main = document.querySelector('#main');
 const dialog = document.querySelector('#dialog');
 const modal = document.querySelector('#dialog-body');
 const notice = document.querySelector('#notice');
-const getJson=path=>fetch(path).then(response=>{
+const loadingMark=document.querySelector('#startup-screen .loading-mark').outerHTML;
+function loadingStatus(message){
+  return '<span class="app-loader inline-loader" data-state="loading">'+loadingMark+'<span>'+escape(message)+'</span></span>';
+}
+const getJson=path=>fetch(path,{signal:AbortSignal.timeout(18000)}).then(response=>{
   if(!response.ok)throw new Error('Service unavailable');
   return response.json();
 });
@@ -43,7 +47,7 @@ function initialCountry(){
 const state = {
   language:load('language','en'),currency:load('currency','USD'),country:load('country',initialCountry()),
   saved:load('saved',[]), reminder:load('reminder',[]),releaseReminders:[],progress:{},offline:!navigator.onLine,
-  user:await fetch('/api/auth/me').then(response=>response.json()).then(data=>data.user).catch(()=>null),
+  user:await getJson('/api/auth/me').then(data=>data.user).catch(()=>null),
   clue:'', matches:null, followUp:'', engine:'', memberships:[], payments:[], recommendations:[], hero:0, filter:'All', category:'All', eventStatus:'Upcoming'
 };
 const features = [
@@ -541,7 +545,7 @@ async function requestPreview(card,{hover=false,mute=false}={}){
   const slot=card.querySelector('.preview-state');
   const request={card};
   previewLookup=request;
-  slot.textContent='Finding preview…';
+  slot.innerHTML=loadingStatus('Finding preview…');
   const result=await getJson('/api/title-preview?'+new URLSearchParams({id})).catch(()=>null);
   if(previewLookup!==request)return;
   previewLookup=null;
@@ -714,7 +718,7 @@ function loadUpcomingEpisodes(){
   const section=main.querySelector('#upcoming-shows');
   if(!section)return;
   scheduleRequest??=getJson('/api/schedule/upcoming').catch(()=>{scheduleRequest=null;return {};});
-  void scheduleRequest.then(data=>{
+  return scheduleRequest.then(data=>{
     if(!data.shows?.length||!section.isConnected)return;
     scheduledShows=data.shows;
     indexHomeFeed({schedule:scheduledShows});
@@ -793,7 +797,7 @@ function populateHighlights(){
       return {highlights:[]};
     }));
   }
-  void highlightsByCountry.get(country).then(({highlights})=>{
+  return highlightsByCountry.get(country).then(({highlights})=>{
     if(!section.isConnected||state.country!==country||!highlights?.length)return;
     section.innerHTML='<div class="section-head"><div><h2>Sports Highlights</h2><p>Recent clips from official YouTube channels</p></div>'+
       (highlights.length>1?railButtons():'')+'</div><div class="poster-grid highlights-track">'+highlights.map(item=>
@@ -835,7 +839,7 @@ function freeMovieSection(full=false,source=null,trending=false){
     '<div class="shelf-actions">'+nav+
     (full?'<button type="button" class="button outline" data-action="settings">Change viewing region</button>':
       '<a data-nav href="/watch?free=1">View all '+icon('arrow')+'</a>')+'</div></div>'+
-    '<div data-free-movies="'+(full?'grid':'shelf')+'" data-free-scope="'+scope+'"><p role="status">Checking free viewing options…</p></div></section>';
+    '<div data-free-movies="'+(full?'grid':'shelf')+'" data-free-scope="'+scope+'"><p role="status">'+loadingStatus('Checking free viewing options…')+'</p></div></section>';
 }
 let pendingPlayback=null;
 function requirePlaybackAccount(resume){
@@ -898,7 +902,7 @@ function loadRegionalTrending(){
   });
 }
 function loadFreeMovies(){
-  for(const section of main.querySelectorAll('[data-free-movies]'))loadFreeMovieSection(section);
+  return Promise.allSettled([...main.querySelectorAll('[data-free-movies]')].map(loadFreeMovieSection));
 }
 const filmIndustries={Hollywood:'US',Nollywood:'NG',Bollywood:'IN',Lollywood:'PK',
   'Korean cinema':'KR','Japanese cinema':'JP','French cinema':'FR','British cinema':'GB',
@@ -924,7 +928,7 @@ function loadFreeMovieSection(section){
     Promise.all([freeMoviesPage(state.country,1,'youtube'),freeMoviesPage(state.country,1,'in-app')]).then(([youtube,all])=>({
       movies:[...youtube.movies,...all.movies.filter(item=>item.provider!=='YouTube')]
     })):freeMoviesPage(state.country,1,scope);
-  void request.then(data=>{
+  return request.then(data=>{
     if(!section.isConnected)return;
     const items=listedFreeMovies(data,scope);
     const shelf=section.dataset.freeMovies==='shelf';
@@ -1135,7 +1139,7 @@ function authPage(signup=false) {
  (signup?'<label>Full name<input name="name" required maxlength="100" autocomplete="name" placeholder="Enter your full name"></label>':'')+
  '<label>Email<input name="email" type="email" required maxlength="254" autocomplete="email" placeholder="Enter your email"></label><label>Password<input name="password" type="password" required maxlength="128" '+(signup?'minlength="8"':'')+' autocomplete="'+(signup?'new-password':'current-password')+'" placeholder="'+(signup?'At least 8 characters':'Enter your password')+'"></label>'+
  (signup?'<label>Confirm password<input name="confirmation" type="password" required placeholder="Confirm your password" autocomplete="new-password"></label><label class="check-label"><input required type="checkbox"> I agree to the <a href="/terms" target="_blank" rel="noopener">Terms of Service</a> and <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>.</label>':'<a class="inline-link" href="/recover" data-nav>Forgot password?</a>')+
- (capabilities.humanSiteKey?'<div data-human-widget><p role="status">Loading human verification…</p></div>':'')+
+ (capabilities.humanSiteKey?'<div data-human-widget><p role="status">'+loadingStatus('Loading human verification…')+'</p></div>':'')+
  '<p role="status" class="form-status"></p><button class="button">'+heading+'</button><div class="auth-alternate">'+(signup?'Already have an account? ':'Don’t have an account? ')+'<a class="inline-link" data-nav href="'+(signup?'/signin':'/signup')+next+'">'+(signup?'Sign in':'Sign up')+'</a></div></form><section class="stack-form reference-auth firebase-auth" data-firebase-auth hidden></section></div></section>';
 }
 function profile() {
@@ -1459,9 +1463,8 @@ function render() {
   if(!state.user && ['/watchlist','/profile'].includes(path))history.replaceState(null,'','/signin?redirect='+encodeURIComponent(path));
   const oldWidget=main.querySelector('[data-widget-id]');
   if(oldWidget)window.turnstile?.remove(oldWidget.dataset.widgetId);
-  endPreview({resumeHero:false}); renderChrome(); main.innerHTML = views[route()](); connectHeroPlayer(); syncHeroOverlays(); scheduleHero(); loadFreeMovies(); loadRegionalTrending(); mountCatalogAd(route());
-  loadUpcomingEpisodes();
-  populateHighlights();
+  endPreview({resumeHero:false}); renderChrome(); main.innerHTML = views[route()](); connectHeroPlayer(); syncHeroOverlays(); scheduleHero(); loadRegionalTrending(); mountCatalogAd(route());
+  const sections=Promise.allSettled([loadFreeMovies(),loadUpcomingEpisodes(),populateHighlights()]);
   mountHumanVerification(main.querySelector('[data-human-widget]'));
   const firebasePanel=main.querySelector('[data-firebase-auth]');
   if(lastFirebasePage!==path||firebasePanel){
@@ -1493,6 +1496,7 @@ function render() {
       }
     }).catch(()=>{});
   }
+  return sections;
 }
 function navigate(path) { if(route()!==path.split('?')[0])dismissedHeroOverlays.clear(); document.querySelector('#header').classList.remove('header-hidden'); if (location.pathname+location.search!==path) history.pushState(null,'',path); render(); window.scrollTo(0,0); }
 function show(content,layout='') {
@@ -1625,7 +1629,7 @@ function detail(id,{fromResults=false,scroll=0,focus=''}={}) {
     const output=schedulePanel.querySelector('[data-tv-schedule]');
     if(!schedulePanel.open||output.dataset.loaded)return;
     output.dataset.loaded='true';
-    output.textContent='Checking episode dates…';
+    output.innerHTML=loadingStatus('Checking episode dates…');
     try{
       const {schedule}=await getJson('/api/episode-schedule?'+new URLSearchParams({id}));
       if(!schedule){output.textContent='No episode schedule is available for this show.';return;}
@@ -1732,7 +1736,7 @@ async function loadWatchOptions(id,element=modal.querySelector('.regional-provid
   const request={};
   watchRequest.set(element,request);
   const isCurrent=()=>element.isConnected&&watchRequest.get(element)===request;
-  element.textContent='Checking regional providers…';
+  element.innerHTML=loadingStatus('Checking regional providers…');
   try{
     const data=await getJson('/api/watch-options?'+new URLSearchParams({id,country,language:state.language}));
     if(!isCurrent())return;
@@ -1776,7 +1780,7 @@ async function openStream(kind,id,skip=[],episode={},requestedSource='',switched
   if(!title)return;
   warmNexstreamConnection();
   show('<h2>'+escape(title)+'</h2><div class="playback-search" role="status">'+
-    '<img src="/icon.svg" alt="" width="52" height="52"><p>Finding a playback source…</p></div>');
+    '<div class="app-loader" data-state="loading">'+loadingMark+'<p>Finding a playback source…</p></div></div>');
   let slot=modal.firstElementChild;
   const watchStarted=performance.now();
   try {
@@ -1854,6 +1858,15 @@ async function openStream(kind,id,skip=[],episode={},requestedSource='',switched
       return;
     }
     const source=data.stream;
+    if(source&&!reducedMotion.matches&&!document.hidden){
+      const loader=modal.querySelector('.playback-search .app-loader');
+      if(loader){
+        loader.dataset.state='ready';
+        loader.querySelector('p').textContent='Playback source found.';
+        await new Promise(resolve=>setTimeout(resolve,340));
+        if(!dialog.open||modal.firstElementChild!==slot)return;
+      }
+    }
     const trialLimit=data.trialLimitSeconds;
     const playerStarted=performance.now();
     const measurePlayback=(milestone,start=playerStarted)=>{
@@ -1961,7 +1974,7 @@ async function openStream(kind,id,skip=[],episode={},requestedSource='',switched
       let frameStarted;
       const load=()=>{
         frameStarted=performance.now();
-        status.textContent='Connecting to the video player…';
+        status.innerHTML=loadingStatus('Connecting to the video player…');
         frame.src=url.href;
       };
       frame.addEventListener('load',()=>{
@@ -2103,7 +2116,7 @@ async function refreshMemberships() {
 }
 async function checkout(plan,split=false,term=3) {
   const version=++quoteVersion;
-  show('<h2>'+escape((subscriptionPrices.USD||[]).find(tier=>tier.id===plan)?.name||plans[plan]||'Checkout')+'</h2><p>Preparing the payment schedule…</p>');
+  show('<h2>'+escape((subscriptionPrices.USD||[]).find(tier=>tier.id===plan)?.name||plans[plan]||'Checkout')+'</h2><p role="status">'+loadingStatus('Preparing the payment schedule…')+'</p>');
   try {
     const quote=await post('/api/quote',{plan,currency:'NGN',split,term});
     if(version!==quoteVersion || !dialog.open)return;
@@ -2207,7 +2220,7 @@ async function sendAssistantMessage(clue,form){
   input.value='';
   modal.querySelector('.chat-starters')?.remove();
   log.insertAdjacentHTML('beforeend',assistantBubble('user',clue));
-  status.textContent='MovieDetect is searching…';
+  status.innerHTML=loadingStatus('MovieDetectAI is searching…');
   scrollChat(log);
   try{
     const {combined,result}=await findClueMatches(clue,assistantQuery);
@@ -2315,7 +2328,7 @@ const actions = {
   'verify-email-request':(_,button)=>sendVerificationLink(button),
   'episode-listings':async(id,button)=>{
     const output=button.nextElementSibling;
-    output.textContent='Checking episode availability…';
+    output.innerHTML=loadingStatus('Checking episode availability…');
     button.disabled=true;
     try{
       const {seasons}=await getJson('/api/watch-options?'+new URLSearchParams({
@@ -2416,7 +2429,7 @@ const actions = {
     params.set('page',button.dataset.page);
     if(button.dataset.index==='1')params.set('index','1');
     button.disabled=true;
-    status.textContent='Checking the extended catalog…';
+    status.innerHTML=loadingStatus('Checking the extended catalog…');
     try{
       const data=await getJson('/api/catalog/discover?'+params);
       if(!container.isConnected)return;
@@ -2691,7 +2704,7 @@ document.addEventListener('submit',async event=>{
    const fields=new FormData(form);
    const status=form.querySelector('.form-status');
    const button=form.querySelector('button');
-   button.disabled=true;status.textContent='Looking for a match…';
+   button.disabled=true;status.innerHTML=loadingStatus('Looking for a match…');
    try{
     if(form.id==='voice-clue-form'){
       const clue=fields.get('clue').trim();
@@ -2790,7 +2803,7 @@ document.addEventListener('submit',async event=>{
   const button=form.querySelector('[type=submit]');
   const clue=new FormData(form).get('clue').trim();
   if(!clue){announce('Enter a clue to get started.');return;}
-  button.disabled=true; button.textContent='Searching…';
+  button.disabled=true; button.innerHTML=loadingStatus('Searching…');
   try {
     await searchClue(clue);
   } catch { announce('Search is unavailable. Try again.'); }
@@ -2798,7 +2811,12 @@ document.addEventListener('submit',async event=>{
 });
 if(state.user)await Promise.all([refreshMemberships(),refreshViewer()]);
 else resetViewer();
-render();
+const initialSections=render();
+if(route()==='/'){
+  let timer;
+  await Promise.race([initialSections,new Promise(resolve=>{timer=setTimeout(resolve,6000);})]);
+  clearTimeout(timer);
+}
 openSharedTitle();
 window.addEventListener('offline',()=>{state.offline=true;updateConnection();});
 window.addEventListener('online',()=>{

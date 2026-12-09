@@ -14,12 +14,23 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap">
 <link rel="stylesheet" href="/style.css">
 <script src="/install-prompt.js"></script>
-<script type="module" src="/app.js"></script>
+<script type="module" src="/startup.js"></script>
 </head>
 <body>
 <header id="header"></header>
 <div id="connection-state" role="status" hidden>You’re offline. Catalog browsing and local detection are available.</div>
-<main id="main"></main>
+<main id="main" aria-busy="true"></main>
+<div id="startup-screen" class="app-loader" data-state="loading">
+<svg class="loading-mark" viewBox="0 0 108 108" aria-hidden="true">
+<rect x="4" y="4" width="100" height="100" rx="22" fill="#07131c"/>
+<g class="magnifier"><path class="handle" d="m68 67 12 13"/><path class="lens" d="M51 27c5 0 9 1 13 3l10 10c2 3 3 7 3 10 0 13-11 24-25 24S27 64 27 50s10-23 24-23Z"/></g>
+<path class="play" d="M46 41q0-3 3-2l15 9q3 2 0 4l-15 9q-3 1-3-2Z"/>
+
+</svg>
+<p id="startup-status" role="status">Loading MovieDetectAI…</p>
+<button id="startup-retry" class="button" type="button" hidden>Try again</button>
+<noscript><p>Enable JavaScript to open MovieDetectAI.</p></noscript>
+</div>
 <footer id="footer"></footer>
 <dialog id="dialog"><div id="dialog-body"></div><div id="panel-notice" role="status" aria-live="polite"></div></dialog>
 <div id="notice" role="status" aria-live="polite"></div>
