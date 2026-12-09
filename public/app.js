@@ -1154,7 +1154,7 @@ function profile() {
  const payments=state.payments.map(record=>'<li><span><strong>'+escape(record.plan)+'</strong>'+
    (record.installment?' · Installment '+record.installment:'')+'<small>'+(record.paidAt?formatDate(record.paidAt):'Date unavailable')+
    ' · '+(record.sandbox?'Test payment':'Paid')+'</small></span><div><strong>'+formatMoney(record.amount,record.currency)+'</strong>'+
-   (record.receipt?'<button type="button" class="plain inline-link" data-action="receipt" data-value="'+escape(record.receipt)+'">Receipt</button>':'')+'</div></li>').join('');
+'</div></li>').join('');
  const current=state.memberships.filter(member=>member.active&&!member.sandbox).map(member=>member.plan).join(' + ')||'Free';
  const sections=[['personal','face','Profile'],['preferences','globe','Preferences'],
    ['security','check','Sign-in & security'],['reminders','bookmark','Reminders'],['billing','star','Billing']];
@@ -1168,8 +1168,8 @@ function profile() {
      '<a href="#'+id+'">'+icon(glyph)+' '+escape(label)+'</a>').join('')+'</nav>'+
    '<button type="button" class="plain account-signout" data-action="signout">Sign out '+icon('arrow')+'</button></aside>'+
    '<div class="account-content">'+
-   (payment==='return'?'<p class="account-message" role="status">Payment status updates after confirmation from Stripe.</p>':
-     payment==='method-return'?'<p class="account-message" role="status">Returned from Stripe payment settings.</p>':'')+
+   (payment==='return'?'<p class="account-message" role="status">Payment status updates after confirmation from Monnify.</p>':
+     '')+
    '<section id="personal" class="account-card"><h2>Profile</h2><p>Choose your display name, picture, and appearance.</p>'+
    '<form id="profile-form" class="account-form"><div class="account-fields">'+
    '<label>Display name<input name="name" value="'+escape(user.name)+'" required maxlength="100" autocomplete="name"></label>'+
@@ -1198,8 +1198,7 @@ function profile() {
    '<section id="billing" class="account-card profile-billing"><h2>Membership &amp; billing</h2>'+
    '<div class="account-row"><div><strong>'+escape(current)+' plan</strong><p>Pausing premium access keeps your original paid-through date.</p></div>'+
    '<button type="button" class="button outline" data-action="plans">View plans</button></div>'+
-   (capabilities.hostedPayments?'<button type="button" class="button outline" data-action="payment-method">Add or update a card through Stripe</button>':
-      '<p>Payment cards become available once Stripe is configured.</p>')+
+   '<p>Monnify presents available Nigerian naira payment options at checkout.</p>'+
    (due?'<p class="billing-reminder" role="status">Installment reminder · '+formatMoney(due.amountDue,due.currency)+' due '+formatDate(due.nextDue)+'</p>':'')+
    '<h3>Memberships</h3>'+(membershipCards?'<div class="plan-grid">'+membershipCards+'</div>':'<p class="empty">No memberships yet.</p>')+
    '<h3>Payment history</h3>'+(payments?'<ul class="payment-history">'+payments+'</ul>':'<p class="empty">No payments recorded.</p>')+'</section>'+
@@ -1353,7 +1352,7 @@ function helpContent(){
 function supportAnswer(question){
   const topics=[
     [/pause|resume|renew|expire|downgrade/i,'How do I pause my membership?'],
-    [/payment|stripe|receipt|bill|instal|card/i,'How do payments and installments work?'],
+    [/payment|monnify|receipt|bill|instal|card/i,'How do payments and installments work?'],
     [/password|reset|recover/i,'How do I reset my password?'],
     [/verify|login|sign in|account/i,'How do I verify my email?'],
     [/watch|video|stream|playback|netflix|prime/i,'Why can some titles only be watched through another provider?'],
@@ -1382,7 +1381,7 @@ function systemStatus() {
   ['Web app','Preview server is running.'],
   ['Catalog','Local movie and TV catalog. Upcoming TV dates are a TVmaze snapshot.'],
   ['Accounts','Preview accounts and watchlists use local storage on the server.'],
-  ['Payments',capabilities.hostedPayments?(capabilities.sandbox?'Stripe test checkout is configured.':'Stripe payment checkout is configured.'):'Test membership is available. No payment provider is configured.'],
+  ['Payments',capabilities.hostedPayments?(capabilities.sandbox?'Monnify sandbox checkout is configured.':'Monnify checkout is configured.'):'Checkout is awaiting Monnify configuration.'],
   ['Email delivery',capabilities.email?'Recovery email is configured.':'Recovery email is unavailable.'],
   ['Playback',liveEvents.length?'A live-event feed is configured.':'No live-event feed is configured.']
  ];
@@ -2106,13 +2105,13 @@ async function checkout(plan,split=false,term=3) {
   const version=++quoteVersion;
   show('<h2>'+escape((subscriptionPrices.USD||[]).find(tier=>tier.id===plan)?.name||plans[plan]||'Checkout')+'</h2><p>Preparing the payment schedule…</p>');
   try {
-    const quote=await post('/api/quote',{plan,currency:state.currency,split,term});
+    const quote=await post('/api/quote',{plan,currency:'NGN',split,term});
     if(version!==quoteVersion || !dialog.open)return;
     activeQuote={plan,currency:quote.currency,split,term};
-    const action=quote.hosted?'Continue to Stripe':'Activate test membership';
+    const paymentButton=quote.hosted?'<button class="button" data-action="confirm-quote">Continue to Monnify</button>':'<p role="status">Monnify checkout is awaiting configuration.</p>';
     const schedule=quote.term===1?'':('<div class="tabs"><button data-action="upfront" data-value="'+plan+'" aria-pressed="'+!split+'">Upfront</button><button data-action="split" data-value="'+plan+'" aria-pressed="'+split+'">3 installments</button></div>');
-    show('<h2>'+quote.plan+' · '+quote.term+' '+(quote.term===1?'month':'months')+'</h2><p class="subtle">'+(quote.sandbox?'Test checkout · No real charge':split?'Pay each installment when it becomes due.':'Pay upfront for this access period.')+'</p>'+schedule+
-      '<dl class="quote">'+quote.payments.map((item,i)=>'<div><dt>'+(!i?'Due today':formatDate(item.due))+'</dt><dd>'+formatMoney(item.amount,quote.currency)+'</dd></div>').join('')+'<div><dt>Total</dt><dd>'+formatMoney(quote.total,quote.currency)+'</dd></div></dl><button class="button" data-action="confirm-quote">'+action+'</button>');
+    show('<h2>'+quote.plan+' · '+quote.term+' '+(quote.term===1?'month':'months')+'</h2><p>Monnify checkout is priced in Nigerian naira (NGN).</p><p class="subtle">'+(quote.sandbox&&quote.hosted?'Test checkout · No real charge':split?'Pay each installment when it becomes due.':'Pay upfront for this access period.')+'</p>'+schedule+
+      '<dl class="quote">'+quote.payments.map((item,i)=>'<div><dt>'+(!i?'Due today':formatDate(item.due))+'</dt><dd>'+formatMoney(item.amount,quote.currency)+'</dd></div>').join('')+'<div><dt>Total</dt><dd>'+formatMoney(quote.total,quote.currency)+'</dd></div></dl>'+paymentButton);
   }catch{
     if(version===quoteVersion && dialog.open&&plan>=4)show('<h2>Checkout unavailable</h2><button class="button" data-action="subscription-checkout" data-value="'+plan+'">Retry</button>');
     else if(version===quoteVersion && dialog.open)show('<h2>Checkout unavailable</h2><button class="button" data-action="'+(term===1?'premium-monthly':term===12?'premium-yearly':'checkout')+'" data-value="'+plan+'">Retry</button>');
@@ -2136,7 +2135,12 @@ async function payMembership(payload,button) {
   if(button)button.disabled=true;
   try{
     const result=await post('/api/billing/checkout',payload);
-    if(result.url){location.assign(result.url);return;}
+    if(result.url){
+      const destination=new URL(result.url);
+      if(destination.protocol!=='https:'||!destination.hostname.endsWith('.monnify.com'))throw new Error('Monnify checkout is unavailable.');
+      location.assign(destination.href);
+      return;
+    }
     if(dialog.open)dialog.close();
     await refreshMemberships();
     navigate('/profile');
@@ -2308,16 +2312,6 @@ function listenForClue(button){
   catch {voiceCapture=null;button.disabled=false;status.textContent='Speech recognition is unavailable.';}
 }
 const actions = {
-  receipt:async(path,button)=>{
-    button.disabled=true;
-    try{
-      const {url}=await getJson(path);
-      const receipt=new URL(url);
-      if(receipt.protocol!=='https:'||receipt.hostname!=='pay.stripe.com')throw new Error('The receipt is unavailable.');
-      location.assign(receipt.href);
-    }catch(error){announce(error.message,true);}
-    finally{button.disabled=false;}
-  },
   'verify-email-request':(_,button)=>sendVerificationLink(button),
   'episode-listings':async(id,button)=>{
     const output=button.nextElementSibling;
@@ -2360,16 +2354,6 @@ const actions = {
       await refreshMemberships();
       if(button.isConnected)render();
       announce(paused?'Membership paused. Your paid-through date stays the same.':'Membership resumed.');
-    }catch(error){announce(error.message,true);}
-    finally{button.disabled=false;}
-  },
-  'payment-method':async(_,button)=>{
-    button.disabled=true;
-    try{
-      const {url}=await post('/api/billing/payment-method');
-      const destination=new URL(url);
-      if(destination.protocol!=='https:'||destination.hostname!=='checkout.stripe.com')throw new Error('Stripe checkout is unavailable.');
-      location.assign(destination.href);
     }catch(error){announce(error.message,true);}
     finally{button.disabled=false;}
   },

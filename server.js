@@ -42,7 +42,7 @@ const json=(res,status,data)=>{
   res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});
   res.end(JSON.stringify(data));
 };
-const allowedRequestHeaders=['accept','content-type','cookie','origin','referer','stripe-signature','x-moviedetect-admin'];
+const allowedRequestHeaders=['accept','content-type','cookie','origin','referer','monnify-signature','x-moviedetect-admin'];
 const allowedResponseHeaders=['content-type','cache-control','etag','vary','content-disposition','retry-after'];
 async function proxy(req,res,url){
   const target=new URL(backend);
@@ -88,6 +88,7 @@ createServer(async(req,res)=>{
       const upstream=await fetch(new URL('/api/health',backend),{signal:AbortSignal.timeout(4000)}).catch(()=>null);
       return json(res,upstream?.ok?200:503,{ok:Boolean(upstream?.ok)});
     }
+    if(path==='/api/billing/monnify/webhook'&&req.method==='POST')return await proxy(req,res,url);
     if(qaAuthorization&&!timingSafeEqual(qaAuthorization,digest(req.headers.authorization||''))){
       res.writeHead(401,{'WWW-Authenticate':'Basic realm="MovieDetect Research QA"','Cache-Control':'no-store'});
       return res.end('MovieDetect research access required.');
