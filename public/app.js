@@ -2806,6 +2806,6 @@ window.addEventListener('online',()=>{
 });
 window.addEventListener('pagehide',()=>{tracking?.flush();void syncProgress(state.user?.id);});
 setInterval(()=>{if(!document.hidden){void refreshLiveEvents();void syncProgress(state.user?.id);}},60000);
-if (!capabilities.researchQA&&'serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(()=>{});
+
 
 window.addEventListener('moviedetect-install-change',renderChrome);

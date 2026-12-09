@@ -9,3 +9,9 @@ window.addEventListener('appinstalled',()=>{
   window.movieDetectInstallPrompt=null;
   window.dispatchEvent(new Event('moviedetect-install-change'));
 });
+
+// Public app-shell registration is independent of the API's research flags.
+if('serviceWorker' in navigator && window.isSecureContext &&
+   document.querySelector('meta[name="moviedetect-pwa"][content="enabled"]')){
+  window.addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}),{once:true});
+}

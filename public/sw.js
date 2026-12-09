@@ -1,13 +1,17 @@
-const cacheName='moviedetect-shell-v68';
+const cacheName='moviedetect-shell-v69';
 const assets=[
-  '/','/offline.html','/app.js','/style.css','/info.js','/install-prompt.js','/media.js','/api/offline-matcher.js',
-  '/media-index.json','/viewer-sync.js','/icon.svg','/icon-192.png','/icon-512.png','/manifest.webmanifest','/api/catalog'
+  '/','/offline.html','/app.js','/style.css','/info.js','/install-prompt.js','/media.js',
+  '/media-index.json','/viewer-sync.js','/icon.svg','/icon-192.png','/icon-512.png','/manifest.webmanifest'
 ];
 const offlinePages=new Set(['/','/detect','/watch','/movies','/tv-shows','/genres','/about','/help','/features','/privacy','/terms','/playback-agreement','/copyright']);
-const cacheable=new Set(assets.filter(path=>path!=='/'));
+const optionalAssets=['/api/offline-matcher.js','/api/catalog'];
+const cacheable=new Set([...assets.filter(path=>path!=='/'),...optionalAssets]);
 
 self.addEventListener('install',event=>{
-  event.waitUntil(caches.open(cacheName).then(cache=>cache.addAll(assets)));
+  event.waitUntil(caches.open(cacheName).then(async cache=>{
+    await cache.addAll(assets);
+    await Promise.allSettled(optionalAssets.map(path=>cache.add(new Request(path,{signal:AbortSignal.timeout(3500)}))));
+  }));
 });
 self.addEventListener('activate',event=>{
   event.waitUntil(caches.keys().then(keys=>Promise.all(keys
@@ -18,7 +22,7 @@ async function publicAsset(request,isArtwork){
   const cache=await caches.open(cacheName);
   try{
     const response=await fetch(request);
-    if(response.ok){
+    if(response.ok&&!/\b(?:private|no-store)\b/i.test(response.headers.get("Cache-Control")||"")){
       try{
         await cache.put(request,response.clone());
         if(isArtwork){

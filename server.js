@@ -110,7 +110,9 @@ createServer(async(req,res)=>{
     if(pages.includes(path)){
       const tags=pageTags(url,publicOrigin,await sharedTitle(url),Boolean(qaAuthorization));
       const ads=adsConfigured&&!qaAuthorization?'<meta name="moviedetect-ads" content="'+adsClient+' '+adsSlot+'">':'';
-      const body=shell.replace('<title>MovieDetect</title>',()=>tags+ads);
+      const pwa=qaAuthorization?'':'<meta name="moviedetect-pwa" content="enabled">';
+      const pageShell=qaAuthorization?shell.replace(/<link rel="manifest"[^>]+>/,''):shell;
+      const body=pageShell.replace(/<title>[^<]*<\/title>/,()=>tags+ads+pwa);
       res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});
       return res.end(req.method==='HEAD'?undefined:body);
     }
