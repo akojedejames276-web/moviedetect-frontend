@@ -983,8 +983,6 @@ body:has(#dialog[open]){overflow:hidden}
 #startup-retry[hidden]{display:none}
 .brand>img{display:block;width:34px;height:34px;flex:none}
 @media(max-width:640px){.header-inner>.brand>img{width:28px;height:28px}}
-.browser-playback-option{display:grid;justify-items:start;gap:8px;margin-top:16px}
-.browser-playback-option p{color:var(--muted)}
 
 #footer[hidden],.cookie-preferences[hidden]{display:none}
 .cookie-preferences{position:fixed;z-index:35;bottom:max(12px,env(safe-area-inset-bottom));left:max(12px,env(safe-area-inset-left));width:min(430px,calc(100% - 24px));padding:18px;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:16px;box-shadow:0 14px 35px #0008}
