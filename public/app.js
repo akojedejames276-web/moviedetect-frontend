@@ -155,7 +155,7 @@ function indexHomeFeed(data){
 }
 indexHomeFeed(homeFeedData);
 const titleById = id => homeMovieIndex.get(id)||titles.find(title => title.id === id);
-const brand = () => '<a href="/" data-nav class="brand"><span aria-hidden="true">M</span>MovieDetectAI</a>';
+const brand = () => '<a href="/" data-nav class="brand"><img src="/icon.svg?v=71" alt="" width="34" height="34">MovieDetectAI</a>';
 
 function updateConnection(){
   const banner=document.querySelector('#connection-state');
@@ -1130,10 +1130,10 @@ function authPage(signup=false) {
  const heading=signup?'Create account':'Sign in';
  const redirect=new URLSearchParams(location.search).get('redirect');
  const next=redirect && ['/profile','/watchlist','watch'].includes(redirect)?'?redirect='+encodeURIComponent(redirect):'';
- const intro=signup?'<aside class="signup-intro"><a href="/" data-nav>Movie<strong>DetectAI</strong></a>'+
+ const intro=signup?'<aside class="signup-intro">'+brand()+
    '<h2>Find the films you remember.</h2><p>Save your discoveries, find where to watch, and pick up where you left off.</p>'+
    '<ol><li>Create your account</li><li>Verify your email</li><li>Accept the playback agreement before your first full video</li></ol></aside>':
-   '<div class="auth-intro"><a href="/" data-nav>Movie<strong>DetectAI</strong></a></div>';
+   '<div class="auth-intro">'+brand()+'</div>';
  return '<section class="auth-page'+(signup?' signup-page':'')+'">'+intro+'<div class="auth-form-column"><form class="stack-form reference-auth" id="account-form" data-signup="'+signup+'">'+
  '<div><h1>'+heading+'</h1><p>'+(signup?'Use an email you can access so you can verify your account.':'Enter your credentials to access your account.')+'</p></div>'+
  (signup?'<label>Full name<input name="name" required maxlength="100" autocomplete="name" placeholder="Enter your full name"></label>':'')+

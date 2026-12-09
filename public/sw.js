@@ -1,7 +1,7 @@
-const cacheName='moviedetect-shell-v70';
+const cacheName='moviedetect-shell-v71';
 const assets=[
   '/','/offline.html','/startup.js','/app.js','/style.css','/info.js','/install-prompt.js','/media.js',
-  '/media-index.json','/viewer-sync.js','/icon.svg','/icon-192.png','/icon-512.png','/manifest.webmanifest'
+  '/media-index.json','/viewer-sync.js','/icon.svg','/icon.svg?v=71','/icon-192.png?v=71','/icon-512.png?v=71','/manifest.webmanifest'
 ];
 const offlinePages=new Set(['/','/detect','/watch','/movies','/tv-shows','/genres','/about','/help','/features','/privacy','/terms','/playback-agreement','/copyright']);
 const optionalAssets=['/api/offline-matcher.js','/api/catalog'];
@@ -49,5 +49,5 @@ self.addEventListener('fetch',event=>{
     return;
   }
   const isArtwork=url.pathname.startsWith('/art/');
-  if(cacheable.has(url.pathname)||isArtwork)event.respondWith(publicAsset(request,isArtwork));
+  if(cacheable.has(url.pathname+url.search)||isArtwork)event.respondWith(publicAsset(request,isArtwork));
 });

@@ -981,3 +981,5 @@ body:has(#dialog[open]){overflow:hidden}
 @keyframes md-play-ready{0%{transform:scale(.72);opacity:.55}55%{transform:scale(1.26);fill:#eafff8;opacity:1}82%{transform:scale(.96)}100%{transform:scale(1);opacity:1}}
 @media(prefers-reduced-motion:reduce){.app-loader .magnifier,.app-loader .play{animation:none!important}}
 #startup-retry[hidden]{display:none}
+.brand>img{display:block;width:34px;height:34px;flex:none}
+@media(max-width:640px){.header-inner>.brand>img{width:28px;height:28px}}
