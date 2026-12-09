@@ -437,6 +437,11 @@ section:has(>.plan-grid)>h2{margin-bottom:14px}
 #dialog.mobile-drawer{inset:0 0 0 auto;margin:0;width:min(330px,88vw);height:100dvh;max-height:none;border-radius:14px 0 0 14px;border-right:0}
 
 #connection-state:not([hidden]){padding:9px 16px;background:#0e2d35;color:#d8f2f0;text-align:center;font-size:13px}
+#install-reminder:not([hidden]){display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px;padding:10px 16px;background:var(--panel,#101920);border-bottom:1px solid var(--line,#27414a)}
+#install-reminder p{margin:0 8px 0 0;font-size:.875rem}
+#install-reminder strong{display:block}
+#install-reminder p span{color:var(--muted)}
+#install-reminder button{min-height:44px}
 .resume-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr));gap:12px;margin-top:12px}
 .resume-card{display:grid;grid-template-columns:45px minmax(0,1fr) 19px;gap:11px;align-items:center;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:11px;text-align:left;padding:10px}
 .resume-card:hover{border-color:var(--teal)}

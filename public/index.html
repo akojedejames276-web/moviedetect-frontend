@@ -19,6 +19,11 @@
 <body>
 <header id="header"></header>
 <div id="connection-state" role="status" hidden>You’re offline. Catalog browsing and local detection are available.</div>
+<section id="install-reminder" aria-label="Install MovieDetectAI" hidden>
+<p><strong>Install MovieDetectAI</strong><span>Free for everyone. Open it from your home screen or desktop.</span></p>
+<button type="button" class="button button-small" data-action="install">Install</button>
+<button type="button" class="button outline button-small" data-action="dismiss-install">Not now</button>
+</section>
 <main id="main" aria-busy="true"></main>
 <div id="startup-screen" class="app-loader" data-state="loading">
 <svg class="loading-mark" viewBox="0 0 108 108" aria-hidden="true">

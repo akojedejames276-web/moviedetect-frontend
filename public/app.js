@@ -117,20 +117,41 @@ const icons = {
   check:'<path d="m4 12 5 5L20 6"/>'
 };
 const icon = name => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+icons[name]+'</svg>';
-const appInstalled=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+const standaloneMode=matchMedia('(display-mode: standalone)');
+const appInstalled=()=>standaloneMode.matches||navigator.standalone===true||
+  window.movieDetectInstallCompleted||(!window.movieDetectInstallPrompt&&load('pwa-installed',false));
 const installLabel='Install MovieDetectAI';
-const canInstall=()=>state.memberships.some(member=>member.active&&!member.sandbox&&['movies','all'].includes(member.planKey));
 function installButton(className='plain'){
-  return appInstalled()||!canInstall()?'':'<button type="button" class="'+className+'" data-action="install" aria-label="'+installLabel+'">'+icon('download')+' '+installLabel+'</button>';
+  return appInstalled()?'':'<button type="button" class="'+className+'" data-action="install" aria-label="'+installLabel+'">'+icon('download')+' '+installLabel+'</button>';
+}
+let installReminderUntil=load('pwa-reminder-until',0);
+function syncInstallReminder(){
+  const reminder=document.querySelector('#install-reminder');
+  if(!reminder)return;
+  if(window.movieDetectInstallCompleted||standaloneMode.matches||navigator.standalone===true)persist('pwa-installed',true);
+  const appleMobile=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+  const safari=navigator.platform.startsWith('Mac')&&/Version\/(?:1[7-9]|[2-9]\d)\b.*Safari/.test(navigator.userAgent);
+  const canPrompt=window.movieDetectInstallPrompt||appleMobile||safari;
+  reminder.hidden=!(canPrompt&&route()==='/'&&window.top===window&&
+    window.isSecureContext&&document.querySelector('meta[name="moviedetect-pwa"][content="enabled"]')&&
+    !appInstalled()&&Date.now()>=installReminderUntil);
+}
+function dismissInstallReminder(){
+  installReminderUntil=Date.now()+7*86400000;
+  persist('pwa-reminder-until',installReminderUntil);
+  syncInstallReminder();
 }
 async function installApp(){
-  if(!canInstall())return announce('Install access is included with Standard and Premium.');
+  if(appInstalled())return;
   const prompt=window.movieDetectInstallPrompt;
   if(prompt && window.top===window){
     try{
       await prompt.prompt();
       const choice=await prompt.userChoice;
-      if(choice?.outcome==='accepted')return;
+      if(choice?.outcome==='accepted'||choice?.outcome==='dismissed'){
+        dismissInstallReminder();
+        return;
+      }
     }catch{}
     finally{window.movieDetectInstallPrompt=null;}
   }
@@ -327,6 +348,7 @@ function cookiePanel(){
   return panel;
 }
 function renderChrome() {
+  syncInstallReminder();
   document.documentElement.lang = state.language;
   document.documentElement.dataset.theme=state.user?.theme||load('theme','dark');
   updateConnection();
@@ -2365,6 +2387,7 @@ function listenForClue(button){
 }
 const actions = {
   'cookie-settings':()=>{const panel=cookiePanel();panel.hidden=false;panel.querySelector('button').focus();},
+  'dismiss-install':dismissInstallReminder,
   'verify-email-request':(_,button)=>sendVerificationLink(button),
   'episode-listings':async(id,button)=>{
     const output=button.nextElementSibling;
@@ -2868,3 +2891,4 @@ setInterval(()=>{if(!document.hidden){void refreshLiveEvents();void syncProgress
 
 
 window.addEventListener('moviedetect-install-change',renderChrome);
+standaloneMode.addEventListener('change',renderChrome);

@@ -1,4 +1,4 @@
-const cacheName='moviedetect-shell-v74';
+const cacheName='moviedetect-shell-v75';
 const assets=[
   '/','/offline.html','/startup.js','/app.js','/style.css','/info.js','/install-prompt.js','/media.js',
   '/media-index.json','/viewer-sync.js','/icon.svg','/icon.svg?v=71','/icon-192.png?v=71','/icon-512.png?v=71','/manifest.webmanifest'
