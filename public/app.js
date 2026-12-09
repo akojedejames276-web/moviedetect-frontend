@@ -285,6 +285,47 @@ async function refreshLiveEvents(){
     if(section){endPreview({resumeHero:true});section.outerHTML=homeEvents();populateHighlights();}
   }else if(!dialog.open&&['/live','/sports','/library','/watchlist'].includes(route()))render();
 }
+const consentCookie='md_cookie_choice';
+function cookieChoice(){
+  return document.cookie.split(';').map(value=>value.trim()).find(value=>value.startsWith(consentCookie+'='))?.split('=').at(-1);
+}
+const optionalCookiesAllowed=()=>cookieChoice()==='optional';
+function cookiePanel(){
+  let panel=document.querySelector('#cookie-preferences');
+  if(panel)return panel;
+  panel=document.createElement('aside');
+  panel.id='cookie-preferences';
+  panel.className='cookie-preferences';
+  panel.setAttribute('aria-label','Cookie preferences');
+  panel.hidden=true;
+  panel.innerHTML='<h2>Your cookie choices</h2><p>Essential cookies keep you signed in. Optional cookies support analytics and recommendations based on your signed-in viewing history.</p>'+
+    '<div class="detail-actions"><button class="button outline" type="button" data-cookie-choice="essential">Essential only</button>'+
+    '<button class="button" type="button" data-cookie-choice="optional">Allow optional cookies</button></div>'+
+    '<a href="/privacy" target="_blank" rel="noopener">Privacy policy</a>';
+  panel.addEventListener('click',event=>{
+    const choice=event.target.closest('[data-cookie-choice]')?.dataset.cookieChoice;
+    if(!choice)return;
+    const previous=cookieChoice();
+    document.cookie=consentCookie+'='+choice+'; Max-Age=15552000; Path=/; SameSite=Lax'+(location.protocol==='https:'?'; Secure':'');
+    panel.hidden=true;
+    if(previous==='optional'&&choice==='essential'){
+      for(const name of document.cookie.split(';').map(value=>value.trim().split('=')[0]).filter(name=>/^_ga(?:_|$)/.test(name))){
+        for(const domain of ['',location.hostname])document.cookie=name+'=; Max-Age=0; Path=/'+(domain?'; Domain='+domain:'');
+      }
+      location.reload();
+    }else if(choice==='optional'){
+      const path=route();
+      void firebaseConfigRequest?.then(async ({config})=>{
+        if(!config||!optionalCookiesAllowed()||route()!==path)return;
+        const {recordFirebasePage}=await import('/firebase-web.js');
+        if(optionalCookiesAllowed()&&route()===path)await recordFirebasePage(config,path);
+      }).catch(()=>{});
+      if(!main.querySelector('.catalog-ad'))mountCatalogAd(path);
+    }
+  });
+  document.body.append(panel);
+  return panel;
+}
 function renderChrome() {
   document.documentElement.lang = state.language;
   document.documentElement.dataset.theme=state.user?.theme||load('theme','dark');
@@ -292,10 +333,14 @@ function renderChrome() {
   document.querySelector('#header').innerHTML = '<div class="header-inner">'+brand()+
     '<nav aria-label="Main navigation">'+routes.map((path,i)=>'<a href="'+path+'" data-nav '+(route()===path?'aria-current="page"':'')+'>'+t(routeNames[i])+'</a>').join('')+'</nav>'+
     '<div class="header-actions">'+(appInstalled()?'':'<button type="button" class="icon-button header-install" data-action="install" title="Install MovieDetect" aria-label="Install MovieDetect">'+icon('download')+'</button>')+'<button type="button" class="icon-button" data-action="settings" aria-label="'+t('Language and currency')+'">'+icon('globe')+'</button><button type="button" class="button outline button-small" data-action="plans" aria-haspopup="dialog">'+t('Plans')+'</button>'+(state.user?'<button type="button" class="button button-small" data-action="profile" aria-haspopup="dialog">Profile</button>':'<a href="/signin" data-nav class="sign-link">Sign In</a><a href="/signup" data-nav class="button button-small">Get Started</a>')+'<button type="button" class="icon-button mobile-menu" data-action="mobile-menu" aria-label="Open navigation">'+icon('menu')+'</button></div></div>';
-  document.querySelector('#footer').innerHTML = '<section class="footer-help"><h2>Need Help?</h2><p>Use support and pricing when you need account help, subscription changes, or provider setup guidance.</p><div><button type="button" data-action="support" class="button button-small">Contact Support</button><button type="button" data-action="plans" class="button outline button-small">View Plans</button></div></section>'+
+  const footer=document.querySelector('#footer');
+  const authRoute=['/signin','/signup'].includes(route());
+  footer.hidden=authRoute;
+  if(authRoute){footer.replaceChildren();return;}
+  footer.innerHTML = '<section class="footer-help"><h2>Need Help?</h2><p>Use support and pricing when you need account help, subscription changes, or provider setup guidance.</p><div><button type="button" data-action="support" class="button button-small">Contact Support</button><button type="button" data-action="plans" class="button outline button-small">View Plans</button></div></section>'+
     '<div class="footer-inner footer-links">'+Object.entries(footerGroups).map(([group,links])=>'<section><h2>'+group+'</h2>'+links.map(([label,path])=>path==='/profile'&&state.user?'<button type="button" class="plain footer-plan" data-action="profile">'+label+'</button>':path==='/contact'?'<button type="button" class="plain footer-plan" data-action="support">'+label+'</button>':path==='/pricing'?'<button type="button" class="plain footer-plan" data-action="plans">'+label+'</button>':'<a href="'+path+'" data-nav>'+label+'</a>').join('')+'</section>').join('')+'</div>'+
     '<div class="footer-inner footer-base">'+brand()+'<small>© '+new Date().getFullYear()+' MovieDetect. All rights reserved.</small><button class="plain" type="button" data-action="settings">'+icon('globe')+' '+t('Language and currency')+'</button>'+
-    installButton()+'</div><button type="button" class="button ask-ai" data-action="assistant">✦ Ask AI</button>';
+    installButton()+'<button type="button" class="plain" data-action="cookie-settings">Cookie choices</button></div><button type="button" class="button ask-ai" data-action="assistant">✦ Ask AI</button>';
 }
 const dismissedHeroOverlays=new Set();
 function heroDismiss(overlay,label){
@@ -1046,7 +1091,7 @@ function watch(kind='all') {
     '<button type="submit" class="button outline">Apply filters</button></div></form>'+
     (kind==='all'?'<div class="tabs"><button data-action="filter" data-value="Playable sample" aria-pressed="'+(active==='Playable sample')+'">Playable sample</button></div>':'')+
     (query||genre||year||rating||production||industry||alphabetical||free||upcomingOnly?'<a class="inline-link clear-catalog" data-nav href="'+route()+'">Clear search and filters</a>':'')+
-    '</div></section>'+catalogContent+remote+(state.user&&browseShelves?recommendationSection(kind):'');
+    '</div></section>'+catalogContent+remote+(state.user&&browseShelves&&optionalCookiesAllowed()?recommendationSection(kind):'');
 }
 
 function recommendationSection(kind){
@@ -1140,7 +1185,7 @@ function authPage(signup=false) {
  '<label>Email<input name="email" type="email" required maxlength="254" autocomplete="email" placeholder="Enter your email"></label><label>Password<input name="password" type="password" required maxlength="128" '+(signup?'minlength="8"':'')+' autocomplete="'+(signup?'new-password':'current-password')+'" placeholder="'+(signup?'At least 8 characters':'Enter your password')+'"></label>'+
  (signup?'<label>Confirm password<input name="confirmation" type="password" required placeholder="Confirm your password" autocomplete="new-password"></label><label class="check-label"><input required type="checkbox"> I agree to the <a href="/terms" target="_blank" rel="noopener">Terms of Service</a> and <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>.</label>':'<a class="inline-link" href="/recover" data-nav>Forgot password?</a>')+
  (capabilities.humanSiteKey?'<div data-human-widget><p role="status">'+loadingStatus('Loading human verification…')+'</p></div>':'')+
- '<p role="status" class="form-status"></p><button class="button">'+heading+'</button><div class="auth-alternate">'+(signup?'Already have an account? ':'Don’t have an account? ')+'<a class="inline-link" data-nav href="'+(signup?'/signin':'/signup')+next+'">'+(signup?'Sign in':'Sign up')+'</a></div></form><section class="stack-form reference-auth firebase-auth" data-firebase-auth hidden></section></div></section>';
+ '<p role="status" class="form-status"></p><button class="button">'+heading+'</button><div class="auth-alternate">'+(signup?'Already have an account? ':'Don’t have an account? ')+'<a class="inline-link" data-nav href="'+(signup?'/signin':'/signup')+next+'">'+(signup?'Sign in':'Sign up')+'</a></div></form><section class="stack-form reference-auth firebase-auth" data-firebase-auth hidden></section><button type="button" class="plain inline-link" data-action="cookie-settings">Cookie choices</button></div></section>';
 }
 function profile() {
  if(!state.user)return '<section class="page-heading"><h1>Profile</h1><p>Sign in to manage your account and watchlist.</p><a class="button" href="/signin" data-nav>Sign In</a></section>';
@@ -1397,7 +1442,7 @@ for (const path of Object.keys(info)) views[path]=()=>information(path);
 let adsScript;
 function mountCatalogAd(path){
   if(typeof IntersectionObserver!=='function'||!['/','/movies','/tv-shows'].includes(path)||state.offline||state.memberships.some(member=>member.active&&!member.sandbox))return;
-  const config=document.querySelector('meta[name="moviedetect-ads"]')?.content;
+  const config=optionalCookiesAllowed()?document.querySelector('meta[name="moviedetect-ads"]')?.content:null;
   if(!config){
     const placement=main.querySelector(path==='/'?'.home-movie-rows > .home-shelf:nth-child(2)':'.catalog-feature');
     placement?.insertAdjacentHTML('afterend','<aside class="catalog-ad catalog-promo" aria-label="MovieDetectAI promotion"><small>MovieDetectAI</small><strong>Find something to watch</strong><a href="/movies" data-nav>Explore movies</a></aside>');
@@ -1474,7 +1519,7 @@ function render() {
     void firebaseConfigRequest.then(async ({config})=>{
       if(!config)return;
       const {mountFirebaseAuth,recordFirebasePage}=await import('/firebase-web.js');
-      if(pageChanged&&route()===path)await recordFirebasePage(config,path);
+      if(pageChanged&&route()===path&&optionalCookiesAllowed())await recordFirebasePage(config,path);
       if(!firebasePanel?.isConnected)return;
       mountFirebaseAuth(firebasePanel,config,()=>{
         const target=new URLSearchParams(location.search).get('redirect');
@@ -2332,6 +2377,7 @@ function listenForClue(button){
   catch {voiceCapture=null;button.disabled=false;status.textContent='Speech recognition is unavailable.';}
 }
 const actions = {
+  'cookie-settings':()=>{const panel=cookiePanel();panel.hidden=false;panel.querySelector('button').focus();},
   'verify-email-request':(_,button)=>sendVerificationLink(button),
   'episode-listings':async(id,button)=>{
     const output=button.nextElementSibling;
@@ -2819,6 +2865,7 @@ document.addEventListener('submit',async event=>{
 if(state.user)await Promise.all([refreshMemberships(),refreshViewer()]);
 else resetViewer();
 const initialSections=render();
+if(!cookieChoice())cookiePanel().hidden=false;
 if(route()==='/'){
   let timer;
   await Promise.race([initialSections,new Promise(resolve=>{timer=setTimeout(resolve,6000);})]);

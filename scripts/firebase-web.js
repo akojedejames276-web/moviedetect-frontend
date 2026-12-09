@@ -31,7 +31,7 @@ function authInstance(config){
 }
 async function finishFirebase(user){
   const response=await fetch('/api/auth/firebase/session',{
-    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({idToken:await user.getIdToken()})
+    method:'POST',cache:'no-store',signal:AbortSignal.timeout(15000),headers:{'Content-Type':'application/json'},body:JSON.stringify({idToken:await user.getIdToken(true)})
   });
   if(!response.ok)throw new Error((await response.json()).error||'Could not open your MovieDetectAI session.');
 }
@@ -89,15 +89,17 @@ export function mountFirebaseAuth(container,config,onSignedIn,{allowEmail=false}
   let confirmation;
   let captcha;
   let busy=false;
-  function run(work){
+  function run(work,message=''){
     if(busy)return;
     busy=true;
     container.setAttribute('aria-busy','true');
-    status.textContent='';
+    status.textContent=message;
     void Promise.resolve().then(work).catch(error=>{
       const messages={
         'auth/popup-closed-by-user':'Google sign-in was closed. Try again when you’re ready.',
-        'auth/popup-blocked':'Allow pop-ups from MovieDetect and try again.',
+        'auth/popup-blocked':'Allow pop-ups from MovieDetectAI and try again.',
+        'auth/unauthorized-domain':'Google sign-in is not enabled for this website address. Use your email and password, or contact support.',
+        'auth/network-request-failed':'Google could not be reached. Check your connection and try again.',
         'auth/invalid-credential':'Check your email and password and try again.',
         'auth/email-already-in-use':'This email already has a Firebase account. Sign in or reset your password.',
         'auth/invalid-verification-code':'Check the SMS code and try again.',
@@ -115,7 +117,7 @@ export function mountFirebaseAuth(container,config,onSignedIn,{allowEmail=false}
     provider.setCustomParameters({prompt:'select_account'});
     const {user}=await signInWithPopup(auth,provider);
     await finish(user);
-  }));
+  },'Choose an account in the Google window, or close it to try again.'));
   container.querySelector('[data-email]')?.addEventListener('submit',event=>{
     event.preventDefault();
     const {email,password}=Object.fromEntries(new FormData(event.currentTarget));
