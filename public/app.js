@@ -1772,6 +1772,11 @@ function stopStream(){
   streamPlayer?.destroy();
   streamPlayer=null;
 }
+function browserPlaybackOption(option){
+  if(option?.url!=='https://www.lookmovie2.to/movies/view/0816692-interstellar-2014')return '';
+  return '<section class="browser-playback-option"><p>Continue on the provider’s page in a new tab. Playback has not been verified.</p>'+
+    '<a class="button outline" target="_blank" rel="noopener noreferrer" href="'+escape(option.url)+'">Open LookMovie in browser '+icon('arrow')+'</a></section>';
+}
 async function openStream(kind,id,skip=[],episode={},requestedSource='',switchedAt=null) {
   const resume=()=>openStream(kind,id,skip,episode,requestedSource,switchedAt);
   if(kind!=='event'&&!requirePlaybackAccount(resume))return;
@@ -1791,6 +1796,7 @@ async function openStream(kind,id,skip=[],episode={},requestedSource='',switched
     const response=await fetch('/api/playback?'+params);
     const data=await response.json();
     if(!dialog.open || modal.firstElementChild!==slot)return;
+    const browserOption=browserPlaybackOption(data.browserOption);
     if(response.status===401&&kind!=='event'){
       state.user=null;
       requirePlaybackAccount(resume);
@@ -1834,7 +1840,7 @@ async function openStream(kind,id,skip=[],episode={},requestedSource='',switched
         '<button type="button" class="button" data-check-playback>Check again</button>'+
         '<button type="button" class="button outline" data-playback-details>Back to details</button></div>'+
         (canListProviders?'<details class="watch-options-dropdown"><summary>Legal Watch Options</summary>'+
-          '<div class="watch-options-scroll"><div class="regional-providers" aria-live="polite"></div></div></details>':'')+'</section>');
+          '<div class="watch-options-scroll"><div class="regional-providers" aria-live="polite"></div></div></details>':'')+browserOption+'</section>');
       modal.querySelector('[data-check-playback]').addEventListener('click',()=>
         openStream(kind,id,skip,episode,'',switchedAt));
       modal.querySelector('[data-playback-details]').addEventListener('click',()=>{
@@ -1852,7 +1858,7 @@ async function openStream(kind,id,skip=[],episode={},requestedSource='',switched
       show('<h2>'+escape(title)+'</h2><section class="playback-unavailable"><h3>Choose a playback source</h3>'+
         '<p>The Finder found an embed that requires manual selection.</p><div class="detail-actions">'+
         data.sources.map(choice=>'<button type="button" class="button outline" data-manual-source="'+escape(choice.key)+'">'+
-          escape(choice.provider)+' · Playback unverified</button>').join('')+'</div></section>');
+          escape(choice.provider)+' · Playback unverified</button>').join('')+'</div>'+browserOption+'</section>');
       for(const button of modal.querySelectorAll('[data-manual-source]'))button.addEventListener('click',()=>
         openStream(kind,id,skip,episode,button.dataset.manualSource,switchedAt));
       return;
@@ -1898,7 +1904,7 @@ async function openStream(kind,id,skip=[],episode={},requestedSource='',switched
     };
     const addPlaybackControls=media=>{
       const choices=data.sources||[];
-      if(!choices.length)return;
+      if(!choices.length){if(browserOption)media.insertAdjacentHTML('afterend',browserOption);return;}
       const current=choices.find(choice=>choice.key===data.sourceKey);
       const label=choice=>{
         const parts=[choice.provider,choice.providerPage?'Provider page':choice.qualityHeight?choice.qualityHeight+'p':choice.embedOnly?'Provider quality unverified':'Quality varies'];
@@ -1915,6 +1921,7 @@ async function openStream(kind,id,skip=[],episode={},requestedSource='',switched
           [5,4,3,2,1].map(value=>'<option value="'+value+'" '+(current?.rating?.mine===value?'selected':'')+'>'+value+' / 5</option>').join('')+
           '</select></label><button type="submit" class="button outline">Save rating</button><p role="status"></p></form>':'');
       media.after(controls);
+      if(browserOption)controls.insertAdjacentHTML('afterend',browserOption);
       controls.querySelector('[data-select-source]')?.addEventListener('change',event=>{
         const next=event.target.value;
         const position=media instanceof HTMLVideoElement?Math.floor(media.currentTime):null;

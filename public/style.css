@@ -983,3 +983,5 @@ body:has(#dialog[open]){overflow:hidden}
 #startup-retry[hidden]{display:none}
 .brand>img{display:block;width:34px;height:34px;flex:none}
 @media(max-width:640px){.header-inner>.brand>img{width:28px;height:28px}}
+.browser-playback-option{display:grid;justify-items:start;gap:8px;margin-top:16px}
+.browser-playback-option p{color:var(--muted)}
