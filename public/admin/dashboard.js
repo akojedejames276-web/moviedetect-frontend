@@ -3,7 +3,7 @@ const views={
   accounts:['Accounts','Find viewers, check email verification, and reset active sessions.'],
   catalog:['Catalog','Browse titles currently known to MovieDetect.'],
   playback:['Playback & integrations','Pause source types for new playback requests and check provider configuration.'],
-  billing:['Billing','Review membership orders and recorded installments.'],
+  billing:['Billing','Approve manual subscription requests and review payment history.'],
   messages:['Support messages','Review and resolve messages sent through Contact Support.'],
   feedback:['Title feedback','Review and resolve reports submitted from title pages.']
 };
@@ -12,10 +12,14 @@ const content=document.querySelector('#content');
 const status=document.querySelector('#status');
 const nav=document.querySelector('nav');
 const toolbar=document.querySelector('#toolbar');
+const planDialog=document.querySelector('#plan-dialog');
+const planForm=planDialog.querySelector('form');
+const planStatus=planDialog.querySelector('#plan-status');
 const plans=['Free','Movies','Live','All Access','Standard','Premium'];
 const sources={nexstream:'NexStream',vidsrc:'VidSrc',youtube:'YouTube',mp4:'MP4',webm:'WebM',hls:'HLS'};
 const escaped=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const date=value=>value&&Number.isFinite(Date.parse(value))?new Date(value).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}):'—';
+const money=(amount,currency)=>new Intl.NumberFormat(undefined,{style:'currency',currency}).format(Number(amount)/100);
 const badge=(value,positive)=>'<span class="badge'+(positive?'':' muted')+'">'+escaped(value)+'</span>';
 let view='overview';
 let page=1;
@@ -40,8 +44,8 @@ function renderOverview({stats,activity,proceeds=[]}){
   const cards={accounts:'Viewer accounts',verified:'Verified email addresses',paid:'Paid membership orders',pending:'Open support items'};
   return '<div class="cards">'+Object.entries(cards).map(([key,label])=>'<article class="card muted">'+label+'<strong>'+
     Number(stats[key]).toLocaleString()+'</strong></article>').join('')+'</div>'+
-    '<section class="panel"><h2>Recorded proceeds</h2>'+table(['Currency','Environment','Payments','Amount'],proceeds.map(item=>[
-      escaped(item.currency),item.sandbox?'Test':'Live',escaped(item.payments),escaped(new Intl.NumberFormat(undefined,{style:'currency',currency:item.currency}).format(Number(item.amount)/100))
+    '<section class="panel"><h2>Recorded proceeds</h2>'+table(['Currency','Payment source','Payments','Amount'],proceeds.map(item=>[
+      escaped(item.currency),item.manual?'Manual confirmation':item.sandbox?'Online test':'Online',escaped(item.payments),escaped(money(item.amount,item.currency))
     ]))+'</section><section class="panel"><h2>Recent admin activity</h2>'+(activity.length?'<ul class="list">'+activity.map(item=>
     '<li><div>'+escaped(item.action)+'<div class="muted meta">'+escaped(item.target)+'</div></div><time class="muted meta">'+
     escaped(date(item.created))+'</time></li>').join('')+'</ul>':'<p class="muted">Dashboard actions will appear here.</p>')+'</section>';
@@ -63,19 +67,29 @@ function renderRows(rows){
     (item.agreement_at?'<button class="btn" type="button" data-review-account="'+escaped(item.id)+'" data-approved="'+!item.approved+'">'+(item.approved?'Reopen agreement':'Approve agreement')+'</button> ':'')+
     '<button class="btn" type="button" data-suspend-account="'+escaped(item.id)+'" data-suspended="'+!item.suspended+'">'+(item.suspended?'Restore account':'Suspend account')+'</button> '+
     '<button class="btn" type="button" data-edit-account="'+escaped(item.id)+'" data-name="'+escaped(item.name)+'">Edit name</button> '+
+    '<button class="btn" type="button" data-plan-account="'+escaped(item.id)+'" data-email="'+escaped(item.email)+'">Assign or change plan</button> '+
     '<button class="btn" type="button" data-account="'+escaped(item.id)+'">Sign out all sessions</button>'
   ]));
   if(view==='catalog')return table(['Title','Type','Year','Genre','Rating'],rows.map(item=>[
     '<a href="/watch?title='+encodeURIComponent(item.id)+'">'+escaped(item.title)+' ↗</a>',
     escaped(item.type==='tv'?'TV show':'Movie'),escaped(item.year),escaped(item.genre),escaped(item.rating??'—')
   ]));
-  if(view==='billing')return table(['Account','Plan','Order','Payments','Started','Actions'],rows.map(item=>[
-    escaped(item.email),escaped(plans[item.plan]||'Membership')+' · '+escaped(item.currency),
-    badge(item.sandbox?'Sandbox':'Live',!item.sandbox)+(item.paused_at?' · Paused':'')+
-      '<div class="muted meta">'+escaped(item.id)+'</div>',
-    escaped(item.payments)+' recorded'+(item.split?' · installments':''),escaped(date(item.started)),
-    Number(item.paid)>0?'<button class="btn" type="button" data-membership="'+escaped(item.id)+'" data-pause="'+!item.paused_at+'">'+(item.paused_at?'Resume':'Pause')+'</button>':''
-  ]));
+  if(view==='billing')return table(['Account','Plan','Order','Payments','Started','Actions'],rows.map(item=>{
+    const paid=Number(item.paid)>0;
+    const pending=item.manual_reference&&!paid&&!item.replaced_at;
+    const total=money(item.total,item.currency);
+    const mode=item.replaced_at?'Replaced':pending?'Awaiting review':item.manual_reference?'Manual payment':item.sandbox?'Sandbox':'Live';
+    const verification=item.checkout_pending?'<button class="btn" type="button" data-verify-payment="'+escaped(item.id)+'">Verify Monnify payment</button> ':'';
+    const action=pending?'<button class="btn primary" type="button" data-manual-request="'+escaped(item.id)+
+      '" data-email="'+escaped(item.email)+'" data-total="'+escaped(total)+'" data-reference="'+escaped(item.manual_reference)+'">Approve payment</button>':
+      paid&&!item.replaced_at?'<button class="btn" type="button" data-membership="'+escaped(item.id)+'" data-pause="'+
+        !item.paused_at+'">'+(item.paused_at?'Resume':'Pause')+'</button>':'';
+    return [escaped(item.email),escaped(plans[item.plan]||'Membership')+' · '+escaped(item.term)+' mo · '+escaped(total),
+      badge(mode,paid&&!item.replaced_at)+(item.paused_at&&!item.replaced_at?' · Paused':'')+
+      '<div class="muted meta">'+escaped(item.id)+'</div>'+
+      (item.manual_reference?'<div class="meta">Reference '+escaped(item.manual_reference)+'</div>':''),
+      escaped(item.payments)+' recorded'+(item.split?' · installments':''),escaped(date(item.started)),verification+action];
+  }));
   return rows.map(item=>'<article class="panel"><div class="section-head"><h2>'+escaped(item.title_id||item.email||'Support message')+
     '</h2>'+badge(item.resolved?'Resolved':'Open',!item.resolved)+'</div><p class="muted meta">'+
     [item.category,item.title_id&&item.email,date(item.created)].filter(Boolean).map(escaped).join(' · ')+'</p>'+
@@ -120,6 +134,44 @@ window.addEventListener('hashchange',()=>{
   status.textContent='';
   void load();
 });
+function updatePlanFields(){
+  const free=planForm.elements.plan.value==='0';
+  const fields=planForm.querySelector('fieldset');
+  fields.hidden=free;
+  fields.disabled=free;
+}
+planForm.elements.plan.addEventListener('change',updatePlanFields);
+planForm.querySelector('[data-close-plan]').addEventListener('click',()=>planDialog.close());
+planForm.addEventListener('submit',async event=>{
+  event.preventDefault();
+  const data=new FormData(planForm);
+  const userId=Number(planForm.dataset.userId);
+  const plan=Number(data.get('plan'));
+  const term=Number(data.get('term'));
+  const payload={userId,plan,term,currency:'NGN',reference:data.get('reference')};
+  const button=event.submitter;
+  button.disabled=true;
+  planStatus.textContent='Preparing plan change…';
+  try{
+    let message='Change '+planForm.dataset.email+' to '+plans[plan]+'?';
+    if(plan){
+      const response=await fetch('/api/quote',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({plan,term,currency:payload.currency,split:false})});
+      const quote=await response.json();
+      if(!response.ok)throw new Error(quote.error||'Could not load the plan price.');
+      message='Confirm receipt of '+money(quote.total,quote.currency)+' for '+planForm.dataset.email+' and assign '+plans[plan]+'?';
+    }
+    if(!planDialog.open||!confirm(message+' This replaces their current plan.'))return;
+    await api('manual-membership',payload);
+    planDialog.close();
+    status.textContent='Membership updated.';
+    await load();
+  }catch(error){planStatus.textContent=error.message;return;}
+  finally{
+    button.disabled=false;
+    if(planStatus.textContent==='Preparing plan change…')planStatus.textContent='';
+  }
+});
 main.addEventListener('submit',event=>{
   if(event.target.id!=='search')return;
   event.preventDefault();
@@ -133,6 +185,15 @@ main.addEventListener('click',async event=>{
   const {page:step,source,enabled,account,item,resolved}=button.dataset;
   if(step){page+=Number(step);return load();}
   if('refresh' in button.dataset)return load();
+  if(button.dataset.planAccount){
+    planForm.reset();
+    planForm.dataset.userId=button.dataset.planAccount;
+    planForm.dataset.email=button.dataset.email;
+    planDialog.querySelector('#plan-viewer').textContent=button.dataset.email;
+    planStatus.textContent='';
+    updatePlanFields();
+    return planDialog.showModal();
+  }
   let target,payload;
   if(button.dataset.suspendAccount){
     const suspended=button.dataset.suspended==='true';
@@ -147,6 +208,14 @@ main.addEventListener('click',async event=>{
     if(!name?.trim())return;
     target='account-name';
     payload={id:Number(button.dataset.editAccount),name};
+  }else if(button.dataset.verifyPayment){
+    target='verify-payment';
+    payload={id:button.dataset.verifyPayment};
+  }else if(button.dataset.manualRequest){
+    if(!confirm('Confirm receipt of '+button.dataset.total+' for '+button.dataset.email+' (reference '+button.dataset.reference+
+      ') and approve their request? This replaces their current plan.'))return;
+    target='manual-membership';
+    payload={id:button.dataset.manualRequest};
   }else if(button.dataset.membership){
     const paused=button.dataset.pause==='true';
     if(!confirm(paused?'Pause this membership?':'Resume this membership?'))return;

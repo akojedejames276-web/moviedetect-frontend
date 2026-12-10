@@ -29,5 +29,35 @@
   <p id="status" role="status"></p>
   <div id="content" aria-busy="true"></div>
 </main>
+<dialog id="plan-dialog" aria-labelledby="plan-title">
+  <h2 id="plan-title">Assign or change plan</h2>
+  <p id="plan-viewer" class="muted"></p>
+  <form id="manual-plan">
+    <label>Plan
+      <select name="plan">
+        <option value="4">Standard</option>
+        <option value="5">Premium</option>
+        <option value="0">Free</option>
+      </select>
+    </label>
+    <fieldset class="membership-fields">
+      <legend>Confirmed offline payment in NGN</legend>
+      <label>Access period
+        <select name="term">
+          <option value="1">Monthly</option>
+          <option value="3">Quarterly</option>
+          <option value="12">Yearly</option>
+        </select>
+      </label>
+      <label>Payment reference <input name="reference" minlength="3" maxlength="120" required autocomplete="off"></label>
+    </fieldset>
+    <p class="muted">This replaces the viewer’s current plan. Payment history stays in Billing.</p>
+    <p id="plan-status" role="status"></p>
+    <div class="actions">
+      <button class="btn" type="button" data-close-plan>Cancel</button>
+      <button class="btn primary" type="submit">Review change</button>
+    </div>
+  </form>
+</dialog>
 </body>
 </html>

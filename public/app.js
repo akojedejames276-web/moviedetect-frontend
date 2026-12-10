@@ -1212,8 +1212,10 @@ function authPage(signup=false) {
 }
 function profile() {
  if(!state.user)return '<section class="page-heading"><h1>Profile</h1><p>Sign in to manage your account and watchlist.</p><a class="button" href="/signin" data-nav>Sign In</a></section>';
- const membershipCards=state.memberships.map(member=>'<article class="plan-card"><h3>'+member.plan+(member.sandbox?' · Test':'')+'</h3><p>'+member.paid+' of '+member.steps+' payments complete'+(member.expired?' · Ended':member.paused?' · Paused':member.active?' · Active':'')+'</p>'+
-  (member.paid?'<p>Paid through '+formatDate(member.accessUntil)+'</p>':'')+
+ const membershipCards=state.memberships.map(member=>'<article class="plan-card"><h3>'+member.plan+(member.sandbox?' · Test':'')+'</h3><p>'+
+  (member.manualPending?'Awaiting manual payment review':member.replaced?'Replaced by a plan change':
+    member.paid+' of '+member.steps+' payments complete'+(member.expired?' · Ended':member.paused?' · Paused':member.active?' · Active':''))+'</p>'+
+  (member.paid&&!member.replaced?'<p>Paid through '+formatDate(member.accessUntil)+'</p>':'')+
   (member.nextDue&&!member.expired&&!member.paused?'<p>'+formatMoney(member.amountDue,member.currency)+' due '+formatDate(member.nextDue)+'</p>':'')+
   (member.canPause?'<button type="button" class="button outline" data-action="membership-pause" data-value="'+escape(member.id)+'" data-paused="'+String(member.paused)+'">'+(member.paused?'Resume membership':'Pause membership')+'</button>':'')+
   (member.canPay?'<button class="button" data-action="pay-installment" data-value="'+member.id+'">Pay installment</button>':'')+'</article>').join('');
@@ -1225,7 +1227,7 @@ function profile() {
    (member.canPay||Date.parse(member.nextDue)>Date.now())):null;
  const payments=state.payments.map(record=>'<li><span><strong>'+escape(record.plan)+'</strong>'+
    (record.installment?' · Installment '+record.installment:'')+'<small>'+(record.paidAt?formatDate(record.paidAt):'Date unavailable')+
-   ' · '+(record.sandbox?'Test payment':'Paid')+'</small></span><div><strong>'+formatMoney(record.amount,record.currency)+'</strong>'+
+   ' · '+(record.manual?'Manual payment':record.sandbox?'Test payment':'Paid')+'</small></span><div><strong>'+formatMoney(record.amount,record.currency)+'</strong>'+
 '</div></li>').join('');
  const current=state.memberships.filter(member=>member.active&&!member.sandbox).map(member=>member.plan).join(' + ')||'Free';
  const sections=[['personal','face','Profile'],['preferences','globe','Preferences'],
@@ -1840,8 +1842,8 @@ function stopStream(){
   streamPlayer?.destroy();
   streamPlayer=null;
 }
-async function openStream(kind,id,skip=[],episode={},requestedSource='',switchedAt=null) {
-  const resume=()=>openStream(kind,id,skip,episode,requestedSource,switchedAt);
+async function openStream(kind,id,skip=[],episode={},requestedSource='',switchedAt=null,refresh=false) {
+  const resume=()=>openStream(kind,id,skip,episode,requestedSource,switchedAt,refresh);
   if(kind!=='event'&&!requirePlaybackAccount(resume))return;
   const filmTitle=kind==='event'?events.find(event=>event.id===id)?.title:titleById(id)?.title;
   const title=kind==='episode'&&filmTitle?filmTitle+' · S'+episode.season+' E'+episode.episode:filmTitle;
@@ -1855,7 +1857,7 @@ async function openStream(kind,id,skip=[],episode={},requestedSource='',switched
     const progress=switchedAt??(kind==='title'?Math.floor(resumePosition(id)):0);
     const params=new URLSearchParams({kind,id,country:state.country,skip:skip.join(','),progress,...episode});
     if(requestedSource)params.set('source',requestedSource);
-    if(skip.length&&!requestedSource)params.set('retry','1');
+    if(refresh)params.set('retry','1');
     const response=await fetch('/api/playback?'+params);
     const data=await response.json();
     if(!dialog.open || modal.firstElementChild!==slot)return;
@@ -1898,7 +1900,7 @@ async function openStream(kind,id,skip=[],episode={},requestedSource='',switched
         (canListProviders?'<details class="watch-options-dropdown"><summary>Legal Watch Options</summary>'+
           '<div class="watch-options-scroll"><div class="regional-providers" aria-live="polite"></div></div></details>':'')+'</section>');
       modal.querySelector('[data-check-playback]').addEventListener('click',()=>
-        openStream(kind,id,skip,episode,'',switchedAt));
+        openStream(kind,id,[],episode,'',switchedAt,true));
       modal.querySelector('[data-playback-details]').addEventListener('click',()=>{
         if(kind==='event')eventDetail(id);
         else detail(id,{fromResults:Boolean(resultReturn&&!resultReturn.chat)});
@@ -1950,21 +1952,23 @@ async function openStream(kind,id,skip=[],episode={},requestedSource='',switched
         if(isCurrent())void check();
       },playbackStartupMs);
     };
-    const fallback=(force=false)=>{
+    const fallback=(force=false,resumePosition)=>{
       if((!data.hasFallback&&force!==true)||switched||!isCurrent())return false;
       switched=true;
       const video=modal.querySelector('video');
-      const position=video&&Number.isFinite(video.currentTime)?Math.floor(video.currentTime):null;
-      void openStream(kind,id,[...skip,data.sourceKey],episode,'',position);
+      const position=resumePosition??(video&&Number.isFinite(video.currentTime)?Math.floor(video.currentTime):null);
+      void openStream(kind,id,[...skip,data.sourceKey],episode,'',position,force);
       return true;
     };
     const rejectShortVideo=duration=>{
       const expected=data.expectedDurationSeconds;
       if(!isCurrent()||!Number.isFinite(duration)||duration<=0||!expected||
-        duration>=expected-Math.max(90,expected*.25))return;
-      if(data.hasFallback&&fallback())return;
+        duration>=expected-Math.min(90,expected*.2))return;
+      if(data.hasFallback&&fallback(false,switchedAt||0))return;
       stopCheck();
-      show('<h2>'+escape(title)+'</h2><p role="status">This source only has a shorter clip. The Finder could not verify a full video.</p>');
+      show('<h2>'+escape(title)+'</h2><p role="status">This source only has a shorter clip. The Finder could not verify a full video.</p>'+
+        '<button type="button" class="button outline" data-short-details>Back to title</button>');
+      modal.querySelector('[data-short-details]').addEventListener('click',()=>detail(id));
     };
     const addPlaybackControls=media=>{
       const choices=data.sources||[];
@@ -2015,6 +2019,7 @@ async function openStream(kind,id,skip=[],episode={},requestedSource='',switched
       if(url.protocol!=='https:'||url.username||url.password)throw new Error('Provider page unavailable.');
       show('<header class="provider-browser-bar"><div><h2>'+escape(title)+'</h2><p>'+escape(source.provider)+
         ' · Provider player</p></div><button class="button outline" type="button" data-provider-back>Back to title</button></header>'+
+        '<p class="form-status" role="status">If this player stalls or shows a preview, try another source.</p>'+
         '<iframe class="provider-browser" title="'+escape(title)+' on '+escape(source.provider)+
         '" referrerpolicy="strict-origin-when-cross-origin" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen></iframe>'+
         '<button type="button" class="button outline" data-next-playback>Try another source</button>','stream');
@@ -2115,7 +2120,7 @@ async function openStream(kind,id,skip=[],episode={},requestedSource='',switched
     slot=modal.firstElementChild;
     const video=modal.querySelector('video');
     addPlaybackControls(video);
-    video.addEventListener('loadedmetadata',()=>rejectShortVideo(video.duration),{once:true});
+    video.addEventListener('durationchange',()=>rejectShortVideo(video.duration));
     if(switchedAt>0)video.addEventListener('loadedmetadata',()=>{
       if(switchedAt<video.duration)video.currentTime=switchedAt;
     },{once:true});
@@ -2194,9 +2199,12 @@ async function checkout(plan,split=false,term=3) {
     if(version!==quoteVersion || !dialog.open)return;
     activeQuote={plan,currency:quote.currency,split,term};
     const paymentButton=quote.hosted?'<button class="button" data-action="confirm-quote">Continue to Monnify</button>':'<p role="status">Monnify checkout is awaiting configuration.</p>';
+    const manualRequest=state.user&&!split&&[4,5].includes(plan)?'<details class="manual-payment"><summary>Already paid outside Monnify?</summary>'+
+      '<form id="manual-payment-request" class="stack-form"><label>Payment reference<input name="reference" required minlength="3" maxlength="120" autocomplete="off"></label>'+
+      '<button class="button outline">Request payment review</button><p class="form-status" role="status"></p></form></details>':'';
     const schedule=quote.term===1?'':('<div class="tabs"><button data-action="upfront" data-value="'+plan+'" aria-pressed="'+!split+'">Upfront</button><button data-action="split" data-value="'+plan+'" aria-pressed="'+split+'">3 installments</button></div>');
     show('<h2>'+quote.plan+' · '+quote.term+' '+(quote.term===1?'month':'months')+'</h2><p>Monnify checkout is priced in Nigerian naira (NGN).</p><p class="subtle">'+(quote.sandbox&&quote.hosted?'Test checkout · No real charge':split?'Pay each installment when it becomes due.':'Pay upfront for this access period.')+'</p>'+schedule+
-      '<dl class="quote">'+quote.payments.map((item,i)=>'<div><dt>'+(!i?'Due today':formatDate(item.due))+'</dt><dd>'+formatMoney(item.amount,quote.currency)+'</dd></div>').join('')+'<div><dt>Total</dt><dd>'+formatMoney(quote.total,quote.currency)+'</dd></div></dl>'+paymentButton);
+      '<dl class="quote">'+quote.payments.map((item,i)=>'<div><dt>'+(!i?'Due today':formatDate(item.due))+'</dt><dd>'+formatMoney(item.amount,quote.currency)+'</dd></div>').join('')+'<div><dt>Total</dt><dd>'+formatMoney(quote.total,quote.currency)+'</dd></div></dl>'+paymentButton+manualRequest);
   }catch{
     if(version===quoteVersion && dialog.open&&plan>=4)show('<h2>Checkout unavailable</h2><button class="button" data-action="subscription-checkout" data-value="'+plan+'">Retry</button>');
     else if(version===quoteVersion && dialog.open)show('<h2>Checkout unavailable</h2><button class="button" data-action="'+(term===1?'premium-monthly':term===12?'premium-yearly':'checkout')+'" data-value="'+plan+'">Retry</button>');
@@ -2672,6 +2680,24 @@ document.addEventListener('submit',async event=>{
     return;
   }
   const form=event.target;
+  if(form.id==='manual-payment-request'){
+    event.preventDefault();
+    const button=event.submitter;
+    const status=form.querySelector('.form-status');
+    button.disabled=true;
+    status.textContent='Submitting for review…';
+    try{
+      const reference=new FormData(form).get('reference');
+      const {membership}=await post('/api/billing/manual-request',{...activeQuote,reference});
+      await refreshMemberships();
+      if(!form.isConnected)return;
+      dialog.close();
+      navigate('/profile');
+      announce(membership.manualPending?'Payment reference submitted for review.':'This payment is already on your account.');
+    }catch(error){status.textContent=error.message;}
+    finally{button.disabled=false;}
+    return;
+  }
   if(form.id==='title-feedback-form'){
     event.preventDefault();
     const fields=Object.fromEntries(new FormData(form));

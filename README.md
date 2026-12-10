@@ -2,7 +2,7 @@
 
 GML Prod1
 
-The browser UI and installable PWA live here. A small Node HTTP server proxies /api/* to the backend on the same origin as the website. Session cookies, upload bytes, and Stripe webhook signatures pass through this proxy.
+The browser UI and installable PWA live here. A small Node HTTP server proxies /api/* to the backend on the same origin as the website. Session cookies, upload bytes, and Monnify webhook signatures pass through this proxy.
 
 ## Run locally
 
