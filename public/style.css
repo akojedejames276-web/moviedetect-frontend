@@ -158,6 +158,9 @@ dialog .button{margin:4px 5px 4px 0}
 .stack-form{display:grid;gap:14px;max-width:450px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:22px}
 .stack-form label{display:grid;gap:6px}
 .stack-form .check-label{display:block;font-size:13px}
+.manual-payment{margin-block:14px}
+.manual-payment summary{cursor:pointer}
+.manual-payment .stack-form{margin-top:10px}
 .check-label input{min-height:auto;vertical-align:middle}
 .check-label a{color:var(--teal)}
 .form-status:empty{display:none}
@@ -889,7 +892,7 @@ body:has(#dialog[open]){overflow:hidden}
 
 .provider-browser-bar{display:flex;justify-content:space-between;align-items:center;gap:12px;padding-right:36px;flex-wrap:wrap}
 .provider-browser-bar p{margin:0 0 10px;color:var(--muted)}
-.provider-browser{display:block;width:100%;height:min(70dvh,760px);min-height:320px;border:1px solid var(--line);border-radius:10px;background:#060809}
+.provider-browser{display:block;width:100%;height:min(70dvh,760px);min-height:min(320px,55dvh);border:1px solid var(--line);border-radius:10px;background:#060809}
 
 .catalog-ad{width:min(1060px,calc(100% - 32px));margin:24px auto;padding:12px;overflow:hidden;border:1px solid var(--line);border-radius:12px;background:var(--panel);text-align:center}
 .catalog-ad small{display:block;color:var(--muted);margin-bottom:6px}

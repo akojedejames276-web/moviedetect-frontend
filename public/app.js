@@ -1196,24 +1196,37 @@ function pricing(inPopup=false) {
 function referencePricing(){return pricing();}
 function authPage(signup=false) {
  const heading=signup?'Create account':'Sign in';
- const redirect=new URLSearchParams(location.search).get('redirect');
- const next=redirect && ['/profile','/watchlist','watch'].includes(redirect)?'?redirect='+encodeURIComponent(redirect):'';
+ const params=new URLSearchParams(location.search);
+ const redirect=params.get('redirect');
+ const supabase=capabilities.supabaseAuth&&params.get('provider')==='supabase';
+ const next=new URLSearchParams();
+ if(['/admin','/profile','/library','/watchlist','watch'].includes(redirect))next.set('redirect',redirect);
+ if(supabase)next.set('provider','supabase');
+ const alternatePage=(signup?'/signin':'/signup')+(next.size?'?'+next:'');
+ if(supabase)next.delete('provider'); else next.set('provider','supabase');
+ const alternateProvider=(signup?'/signup':'/signin')+(next.size?'?'+next:'');
  const intro=signup?'<aside class="signup-intro">'+brand()+
    '<h2>Find the films you remember.</h2><p>Save your discoveries, find where to watch, and pick up where you left off.</p>'+
    '<ol><li>Create your account</li><li>Verify your email</li><li>Accept the playback agreement before your first full video</li></ol></aside>':
    '<div class="auth-intro">'+brand()+'</div>';
- return '<section class="auth-page'+(signup?' signup-page':'')+'">'+intro+'<div class="auth-form-column"><form class="stack-form reference-auth" id="account-form" data-signup="'+signup+'">'+
+ return '<section class="auth-page'+(signup?' signup-page':'')+'">'+intro+'<div class="auth-form-column"><form class="stack-form reference-auth" id="account-form" data-signup="'+signup+'"'+(supabase?' data-provider="supabase"':'')+'>'+
  '<div><h1>'+heading+'</h1><p>'+(signup?'Use an email you can access so you can verify your account.':'Enter your credentials to access your account.')+'</p></div>'+
  (signup?'<label>Full name<input name="name" required maxlength="100" autocomplete="name" placeholder="Enter your full name"></label>':'')+
  '<label>Email<input name="email" type="email" required maxlength="254" autocomplete="email" placeholder="Enter your email"></label><label>Password<input name="password" type="password" required maxlength="128" '+(signup?'minlength="8"':'')+' autocomplete="'+(signup?'new-password':'current-password')+'" placeholder="'+(signup?'At least 8 characters':'Enter your password')+'"></label>'+
  (signup?'<label>Confirm password<input name="confirmation" type="password" required placeholder="Confirm your password" autocomplete="new-password"></label><label class="check-label"><input required type="checkbox"> I agree to the <a href="/terms" target="_blank" rel="noopener">Terms of Service</a> and <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>.</label>':'<a class="inline-link" href="/recover" data-nav>Forgot password?</a>')+
  (capabilities.humanSiteKey?'<div data-human-widget><p role="status">'+loadingStatus('Loading human verification…')+'</p></div>':'')+
- '<p role="status" class="form-status"></p><button class="button">'+heading+'</button><div class="auth-alternate">'+(signup?'Already have an account? ':'Don’t have an account? ')+'<a class="inline-link" data-nav href="'+(signup?'/signin':'/signup')+next+'">'+(signup?'Sign in':'Sign up')+'</a></div></form><section class="stack-form reference-auth firebase-auth" data-firebase-auth hidden></section><button type="button" class="plain inline-link" data-action="cookie-settings">Cookie choices</button></div></section>';
+ '<p role="status" class="form-status"></p><button class="button">'+heading+(supabase?' with Supabase':'')+'</button>'+
+ (capabilities.supabaseAuth?'<a class="inline-link" href="'+escape(alternateProvider)+'" data-nav>'+(supabase?'Use MovieDetect credentials':'Use Supabase Auth')+'</a>':'')+
+ '<div class="auth-alternate">'+(signup?'Already have an account? ':'Don’t have an account? ')+'<a class="inline-link" data-nav href="'+escape(alternatePage)+'">'+(signup?'Sign in':'Sign up')+'</a></div></form>'+
+ (supabase?'':'<section class="stack-form reference-auth firebase-auth" data-firebase-auth hidden></section>')+
+ '<button type="button" class="plain inline-link" data-action="cookie-settings">Cookie choices</button></div></section>';
 }
 function profile() {
  if(!state.user)return '<section class="page-heading"><h1>Profile</h1><p>Sign in to manage your account and watchlist.</p><a class="button" href="/signin" data-nav>Sign In</a></section>';
- const membershipCards=state.memberships.map(member=>'<article class="plan-card"><h3>'+member.plan+(member.sandbox?' · Test':'')+'</h3><p>'+member.paid+' of '+member.steps+' payments complete'+(member.expired?' · Ended':member.paused?' · Paused':member.active?' · Active':'')+'</p>'+
-  (member.paid?'<p>Paid through '+formatDate(member.accessUntil)+'</p>':'')+
+ const membershipCards=state.memberships.map(member=>'<article class="plan-card"><h3>'+member.plan+(member.sandbox?' · Test':'')+'</h3><p>'+
+  (member.manualPending?'Awaiting manual payment review':member.replaced?'Replaced by a plan change':
+    member.paid+' of '+member.steps+' payments complete'+(member.expired?' · Ended':member.paused?' · Paused':member.active?' · Active':''))+'</p>'+
+  (member.paid&&!member.replaced?'<p>Paid through '+formatDate(member.accessUntil)+'</p>':'')+
   (member.nextDue&&!member.expired&&!member.paused?'<p>'+formatMoney(member.amountDue,member.currency)+' due '+formatDate(member.nextDue)+'</p>':'')+
   (member.canPause?'<button type="button" class="button outline" data-action="membership-pause" data-value="'+escape(member.id)+'" data-paused="'+String(member.paused)+'">'+(member.paused?'Resume membership':'Pause membership')+'</button>':'')+
   (member.canPay?'<button class="button" data-action="pay-installment" data-value="'+member.id+'">Pay installment</button>':'')+'</article>').join('');
@@ -1225,7 +1238,7 @@ function profile() {
    (member.canPay||Date.parse(member.nextDue)>Date.now())):null;
  const payments=state.payments.map(record=>'<li><span><strong>'+escape(record.plan)+'</strong>'+
    (record.installment?' · Installment '+record.installment:'')+'<small>'+(record.paidAt?formatDate(record.paidAt):'Date unavailable')+
-   ' · '+(record.sandbox?'Test payment':'Paid')+'</small></span><div><strong>'+formatMoney(record.amount,record.currency)+'</strong>'+
+   ' · '+(record.manual?'Manual payment':record.sandbox?'Test payment':'Paid')+'</small></span><div><strong>'+formatMoney(record.amount,record.currency)+'</strong>'+
 '</div></li>').join('');
  const current=state.memberships.filter(member=>member.active&&!member.sandbox).map(member=>member.plan).join(' + ')||'Free';
  const sections=[['personal','face','Profile'],['preferences','globe','Preferences'],
@@ -1260,7 +1273,8 @@ function profile() {
      '<p>Verification email is currently unavailable.</p>'):'')+
      '<div class="account-row"><div><strong>Password recovery</strong><p>Use the recovery option for your sign-in method.</p></div>'+
      '<a class="button outline" href="/forgot-password" data-nav>Reset password</a>'+
-     '<a class="inline-link" href="/signin" data-nav>Firebase sign-in options</a></div>':
+     '<a class="inline-link" href="/signin" data-nav>Firebase sign-in options</a></div>'+
+     (capabilities.supabaseAuth?'<a class="button outline" href="/signin?provider=supabase&amp;redirect=%2Fprofile" data-nav>Link Supabase sign-in</a>':''):
      '<div class="account-row"><div><strong>Phone sign-in</strong><p>Use your mobile number and SMS code to sign in.</p></div></div>')+
    '</section><section id="reminders" class="account-card"><h2>Reminders</h2>'+
    '<form id="reminder-settings-form" class="account-form"><label class="check-label"><input name="installmentReminders" type="checkbox" '+
@@ -1528,7 +1542,7 @@ function mountHumanVerification(container){
 }
 function render() {
   const path=route();
-  if(!state.user && ['/watchlist','/profile'].includes(path))history.replaceState(null,'','/signin?redirect='+encodeURIComponent(path));
+  if(!state.user && ['/watchlist','/library','/profile'].includes(path))history.replaceState(null,'','/signin?redirect='+encodeURIComponent(path));
   const oldWidget=main.querySelector('[data-widget-id]');
   if(oldWidget)window.turnstile?.remove(oldWidget.dataset.widgetId);
   endPreview({resumeHero:false}); renderChrome(); main.innerHTML = views[route()](); connectHeroPlayer(); syncHeroOverlays(); scheduleHero(); loadRegionalTrending(); mountCatalogAd(route());
@@ -1840,8 +1854,8 @@ function stopStream(){
   streamPlayer?.destroy();
   streamPlayer=null;
 }
-async function openStream(kind,id,skip=[],episode={},requestedSource='',switchedAt=null) {
-  const resume=()=>openStream(kind,id,skip,episode,requestedSource,switchedAt);
+async function openStream(kind,id,skip=[],episode={},requestedSource='',switchedAt=null,refresh=false) {
+  const resume=()=>openStream(kind,id,skip,episode,requestedSource,switchedAt,refresh);
   if(kind!=='event'&&!requirePlaybackAccount(resume))return;
   const filmTitle=kind==='event'?events.find(event=>event.id===id)?.title:titleById(id)?.title;
   const title=kind==='episode'&&filmTitle?filmTitle+' · S'+episode.season+' E'+episode.episode:filmTitle;
@@ -1855,7 +1869,7 @@ async function openStream(kind,id,skip=[],episode={},requestedSource='',switched
     const progress=switchedAt??(kind==='title'?Math.floor(resumePosition(id)):0);
     const params=new URLSearchParams({kind,id,country:state.country,skip:skip.join(','),progress,...episode});
     if(requestedSource)params.set('source',requestedSource);
-    if(skip.length&&!requestedSource)params.set('retry','1');
+    if(refresh)params.set('retry','1');
     const response=await fetch('/api/playback?'+params);
     const data=await response.json();
     if(!dialog.open || modal.firstElementChild!==slot)return;
@@ -1898,7 +1912,7 @@ async function openStream(kind,id,skip=[],episode={},requestedSource='',switched
         (canListProviders?'<details class="watch-options-dropdown"><summary>Legal Watch Options</summary>'+
           '<div class="watch-options-scroll"><div class="regional-providers" aria-live="polite"></div></div></details>':'')+'</section>');
       modal.querySelector('[data-check-playback]').addEventListener('click',()=>
-        openStream(kind,id,skip,episode,'',switchedAt));
+        openStream(kind,id,[],episode,'',switchedAt,true));
       modal.querySelector('[data-playback-details]').addEventListener('click',()=>{
         if(kind==='event')eventDetail(id);
         else detail(id,{fromResults:Boolean(resultReturn&&!resultReturn.chat)});
@@ -1950,21 +1964,23 @@ async function openStream(kind,id,skip=[],episode={},requestedSource='',switched
         if(isCurrent())void check();
       },playbackStartupMs);
     };
-    const fallback=(force=false)=>{
+    const fallback=(force=false,resumePosition)=>{
       if((!data.hasFallback&&force!==true)||switched||!isCurrent())return false;
       switched=true;
       const video=modal.querySelector('video');
-      const position=video&&Number.isFinite(video.currentTime)?Math.floor(video.currentTime):null;
-      void openStream(kind,id,[...skip,data.sourceKey],episode,'',position);
+      const position=resumePosition??(video&&Number.isFinite(video.currentTime)?Math.floor(video.currentTime):null);
+      void openStream(kind,id,[...skip,data.sourceKey],episode,'',position,force);
       return true;
     };
     const rejectShortVideo=duration=>{
       const expected=data.expectedDurationSeconds;
       if(!isCurrent()||!Number.isFinite(duration)||duration<=0||!expected||
-        duration>=expected-Math.max(90,expected*.25))return;
-      if(data.hasFallback&&fallback())return;
+        duration>=expected-Math.min(90,expected*.2))return;
+      if(data.hasFallback&&fallback(false,switchedAt||0))return;
       stopCheck();
-      show('<h2>'+escape(title)+'</h2><p role="status">This source only has a shorter clip. The Finder could not verify a full video.</p>');
+      show('<h2>'+escape(title)+'</h2><p role="status">This source only has a shorter clip. The Finder could not verify a full video.</p>'+
+        '<button type="button" class="button outline" data-short-details>Back to title</button>');
+      modal.querySelector('[data-short-details]').addEventListener('click',()=>detail(id));
     };
     const addPlaybackControls=media=>{
       const choices=data.sources||[];
@@ -2015,6 +2031,7 @@ async function openStream(kind,id,skip=[],episode={},requestedSource='',switched
       if(url.protocol!=='https:'||url.username||url.password)throw new Error('Provider page unavailable.');
       show('<header class="provider-browser-bar"><div><h2>'+escape(title)+'</h2><p>'+escape(source.provider)+
         ' · Provider player</p></div><button class="button outline" type="button" data-provider-back>Back to title</button></header>'+
+        '<p class="form-status" role="status">If this player stalls or shows a preview, try another source.</p>'+
         '<iframe class="provider-browser" title="'+escape(title)+' on '+escape(source.provider)+
         '" referrerpolicy="strict-origin-when-cross-origin" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen></iframe>'+
         '<button type="button" class="button outline" data-next-playback>Try another source</button>','stream');
@@ -2115,7 +2132,7 @@ async function openStream(kind,id,skip=[],episode={},requestedSource='',switched
     slot=modal.firstElementChild;
     const video=modal.querySelector('video');
     addPlaybackControls(video);
-    video.addEventListener('loadedmetadata',()=>rejectShortVideo(video.duration),{once:true});
+    video.addEventListener('durationchange',()=>rejectShortVideo(video.duration));
     if(switchedAt>0)video.addEventListener('loadedmetadata',()=>{
       if(switchedAt<video.duration)video.currentTime=switchedAt;
     },{once:true});
@@ -2194,9 +2211,12 @@ async function checkout(plan,split=false,term=3) {
     if(version!==quoteVersion || !dialog.open)return;
     activeQuote={plan,currency:quote.currency,split,term};
     const paymentButton=quote.hosted?'<button class="button" data-action="confirm-quote">Continue to Monnify</button>':'<p role="status">Monnify checkout is awaiting configuration.</p>';
+    const manualRequest=state.user&&!split&&[4,5].includes(plan)?'<details class="manual-payment"><summary>Already paid outside Monnify?</summary>'+
+      '<form id="manual-payment-request" class="stack-form"><label>Payment reference<input name="reference" required minlength="3" maxlength="120" autocomplete="off"></label>'+
+      '<button class="button outline">Request payment review</button><p class="form-status" role="status"></p></form></details>':'';
     const schedule=quote.term===1?'':('<div class="tabs"><button data-action="upfront" data-value="'+plan+'" aria-pressed="'+!split+'">Upfront</button><button data-action="split" data-value="'+plan+'" aria-pressed="'+split+'">3 installments</button></div>');
     show('<h2>'+quote.plan+' · '+quote.term+' '+(quote.term===1?'month':'months')+'</h2><p>Monnify checkout is priced in Nigerian naira (NGN).</p><p class="subtle">'+(quote.sandbox&&quote.hosted?'Test checkout · No real charge':split?'Pay each installment when it becomes due.':'Pay upfront for this access period.')+'</p>'+schedule+
-      '<dl class="quote">'+quote.payments.map((item,i)=>'<div><dt>'+(!i?'Due today':formatDate(item.due))+'</dt><dd>'+formatMoney(item.amount,quote.currency)+'</dd></div>').join('')+'<div><dt>Total</dt><dd>'+formatMoney(quote.total,quote.currency)+'</dd></div></dl>'+paymentButton);
+      '<dl class="quote">'+quote.payments.map((item,i)=>'<div><dt>'+(!i?'Due today':formatDate(item.due))+'</dt><dd>'+formatMoney(item.amount,quote.currency)+'</dd></div>').join('')+'<div><dt>Total</dt><dd>'+formatMoney(quote.total,quote.currency)+'</dd></div></dl>'+paymentButton+manualRequest);
   }catch{
     if(version===quoteVersion && dialog.open&&plan>=4)show('<h2>Checkout unavailable</h2><button class="button" data-action="subscription-checkout" data-value="'+plan+'">Retry</button>');
     else if(version===quoteVersion && dialog.open)show('<h2>Checkout unavailable</h2><button class="button" data-action="'+(term===1?'premium-monthly':term===12?'premium-yearly':'checkout')+'" data-value="'+plan+'">Retry</button>');
@@ -2672,6 +2692,24 @@ document.addEventListener('submit',async event=>{
     return;
   }
   const form=event.target;
+  if(form.id==='manual-payment-request'){
+    event.preventDefault();
+    const button=event.submitter;
+    const status=form.querySelector('.form-status');
+    button.disabled=true;
+    status.textContent='Submitting for review…';
+    try{
+      const reference=new FormData(form).get('reference');
+      const {membership}=await post('/api/billing/manual-request',{...activeQuote,reference});
+      await refreshMemberships();
+      if(!form.isConnected)return;
+      dialog.close();
+      navigate('/profile');
+      announce(membership.manualPending?'Payment reference submitted for review.':'This payment is already on your account.');
+    }catch(error){status.textContent=error.message;}
+    finally{button.disabled=false;}
+    return;
+  }
   if(form.id==='title-feedback-form'){
     event.preventDefault();
     const fields=Object.fromEntries(new FormData(form));
@@ -2815,22 +2853,29 @@ document.addEventListener('submit',async event=>{
      if(capabilities.humanSiteKey&&!payload.humanToken)throw new Error('Complete the human verification before continuing.');
      if(signingUp && payload.password!==payload.confirmation) throw new Error('The passwords must match.');
      delete payload.confirmation;
-     const firebaseSignup=signingUp&&!capabilities.email&&!capabilities.humanSiteKey;
-     let firebaseResult=firebaseSignup?await firebaseEmailClient({...payload,action:'signup'}):null;
-     if(!firebaseResult){
-       try{state.user=(await post('/api/auth/'+(signingUp?'signup':'signin'),payload)).user;}
-       catch(error){
-         if(signingUp||error.status!==401)throw error;
-         firebaseResult=await firebaseEmailClient({...payload,action:'signin'});
-         if(!firebaseResult)throw error;
+     const endpoint='/api/auth/'+(signingUp?'signup':'signin');
+     let authResult;
+     if(form.dataset.provider==='supabase'){
+       authResult=await post(endpoint,{...payload,provider:'supabase'});
+     }else{
+       const firebaseSignup=signingUp&&!capabilities.email&&!capabilities.humanSiteKey;
+       authResult=firebaseSignup?await firebaseEmailClient({...payload,action:'signup'}):null;
+       if(!authResult){
+         try{state.user=(await post(endpoint,payload)).user;}
+         catch(error){
+           if(signingUp||error.status!==401)throw error;
+           authResult=await firebaseEmailClient({...payload,action:'signin'});
+           if(!authResult)throw error;
+         }
        }
      }
-     if(firebaseResult?.verificationRequired){
+     if(authResult?.verificationRequired){
        form.reset();
        status.textContent='Check your inbox for the verification link. Once verified, sign in with the same email.';
        return;
      }
-     if(firebaseResult?.signedIn)state.user=(await getJson('/api/auth/me')).user;
+     if(authResult?.signedIn)state.user=(await getJson('/api/auth/me')).user;
+     if(!state.user)throw new Error('The sign-in session could not be established. Try again.');
      await Promise.all([refreshMemberships(),refreshViewer()]);
      const next=new URLSearchParams(location.search).get('redirect');
      if(next==='/admin'){location.assign('/admin');return;}
@@ -2841,7 +2886,7 @@ document.addEventListener('submit',async event=>{
      }
      const playback=next==='watch'?pendingPlayback:null;
      pendingPlayback=null;
-     navigate(playback?.path||(next==='watch'?'/watch?free=1':next==='/watchlist'?'/watchlist':'/profile'));
+     navigate(playback?.path||(next==='watch'?'/watch?free=1':['/watchlist','/library'].includes(next)?next:'/profile'));
      if(playback)await playback.resume();
      if(pendingCheckout){
        const selection=pendingCheckout;pendingCheckout=null;

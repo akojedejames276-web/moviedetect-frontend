@@ -11,6 +11,8 @@ import { pipeline } from 'node:stream/promises';
 const root = fileURLToPath(new URL('./public', import.meta.url));
 const formats = { '.png':'image/png', '.mjs':'text/javascript; charset=utf-8', '.json':'application/json; charset=utf-8', '.webmanifest':'application/manifest+json', '.svg':'image/svg+xml', '.html':'text/html; charset=utf-8', '.js':'text/javascript; charset=utf-8', '.css':'text/css; charset=utf-8', '.jpg':'image/jpeg', '.mp4':'video/mp4' };
 const pages = ['/', '/detect','/watch','/live','/library','/plans','/movies','/tv-shows','/genres','/sports','/pricing','/watchlist','/features','/signin','/signup','/profile','/forgot-password','/reset-password','/verify-email','/recover','/status','/help','/contact','/about','/privacy','/terms','/playback-agreement','/copyright'];
+const viewerPages=new Set(['/profile','/library','/watchlist']);
+const adminPages=new Set(['/admin','/admin/','/admin/index.html']);
 const backend=new URL(process.env.BACKEND_URL||'http://127.0.0.1:4100');
 const publicOrigin=new URL(process.env.PUBLIC_ORIGIN||process.env.RENDER_EXTERNAL_URL||'http://localhost:3000');
 const adsClient=process.env.MOVIEDETECT_ADSENSE_CLIENT||'';
@@ -42,6 +44,19 @@ const json=(res,status,data)=>{
   res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});
   res.end(JSON.stringify(data));
 };
+async function pageAccess(req,admin){
+  if(!req.headers.cookie)return 401;
+  const headers={Cookie:req.headers.cookie};
+  if(process.env.MOVIEDETECT_PROXY_TOKEN)headers['x-moviedetect-proxy']=process.env.MOVIEDETECT_PROXY_TOKEN;
+  try{
+    const response=await fetch(new URL(admin?'/api/admin/access':'/api/auth/me',backend),
+      {headers,redirect:'error',signal:AbortSignal.timeout(4000)});
+    if(response.status===401||admin&&response.status===403)return response.status;
+    if(!response.ok)return 503;
+    const data=await response.json();
+    return admin?(data.allowed===true?200:403):(data.user?200:401);
+  }catch{return 503;}
+}
 const allowedRequestHeaders=['accept','content-type','cookie','origin','referer','monnify-signature','x-moviedetect-admin'];
 const allowedResponseHeaders=['content-type','cache-control','etag','vary','content-disposition','retry-after'];
 async function proxy(req,res,url){
@@ -99,6 +114,17 @@ createServer(async(req,res)=>{
     }
     if(path.startsWith('/api/'))return await proxy(req,res,url);
     if (!['GET','HEAD'].includes(req.method)) return json(res,404,{error:'Not found'});
+    const adminPage=adminPages.has(path.toLowerCase());
+    if(adminPage||viewerPages.has(path)){
+      const access=await pageAccess(req,adminPage);
+      res.setHeader('Cache-Control','private, no-store');
+      if(access===401){
+        const next=new URLSearchParams({redirect:adminPage?'/admin':path});
+        res.writeHead(302,{Location:'/signin?'+next});
+        return res.end();
+      }
+      if(access!==200)return json(res,access,{error:access===403?'A verified administrator account is required.':'Unable to verify your session. Try again shortly.'});
+    }
     if(['/robots.txt','/sitemap.xml','/ads.txt'].includes(path)){
       if(path==='/ads.txt'&&!adsConfigured)return json(res,404,{error:'Ads are not configured.'});
       const isMap=path==='/sitemap.xml';
@@ -116,14 +142,14 @@ createServer(async(req,res)=>{
       res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});
       return res.end(req.method==='HEAD'?undefined:body);
     }
-    const admin=path==='/admin'||path==='/admin/'||path.startsWith('/admin/');
+    const admin=adminPage||path.toLowerCase().startsWith('/admin/');
     if(admin){
       res.setHeader('Cache-Control','no-store');
       res.setHeader('X-Robots-Tag','noindex, nofollow');
       res.setHeader('Content-Security-Policy',"default-src 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; form-action 'self'");
       res.setHeader('X-Content-Type-Options','nosniff');
     }
-    const asset=path==='/admin'||path==='/admin/'?'/admin/index.html':pages.includes(path)?'/index.html':path;
+    const asset=adminPage?'/admin/index.html':pages.includes(path)?'/index.html':path;
     const file = resolve(root,'.'+asset);
     if (!file.startsWith(root+sep)) return json(res,404,{error:'Not found'});
     const info = await stat(file).catch(() => null);
