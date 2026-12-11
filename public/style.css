@@ -662,6 +662,10 @@ body:has(#dialog[open]){overflow:hidden}
  .hero-title-overlay{width:100%}
  .hero-search .hero-dismiss{top:-29px}
 }
+@media(max-width:370px){
+ #header .header-inner{width:calc(100% - 24px);gap:8px}
+ #header .header-actions [data-action="profile"]{display:none}
+}
 
 .profile-avatar{width:72px;height:72px;display:grid;place-items:center;object-fit:cover;border-radius:50%;background:var(--panel);border:1px solid var(--line);color:var(--text);font-size:32px}
 .profile-panel,.payment-history li,.billing-reminder{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px}
