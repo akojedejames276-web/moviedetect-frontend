@@ -5,6 +5,7 @@ const pages={
   '/detect':['Find a Movie from a Clue | MovieDetectAI','Search for movies and TV shows using a remembered scene, actor, or line.'],
   '/watch':['Watch Free Movies | MovieDetectAI','Explore full films and regional streaming options.'],
   '/genres':['Movie and TV Genres | MovieDetectAI','Browse films and shows by genre.'],
+  '/search':['Search Movies, TV and People | MovieDetectAI','Find movie titles, TV shows, and cast or crew profiles.'],
   '/live':['Live Events | MovieDetectAI','Browse live events, upcoming broadcasts, and replays.'],
   '/sports':['Live Sports | MovieDetectAI','Find live sports, upcoming matches, and replays.'],
   '/pricing':['Plans and Pricing | MovieDetectAI','Compare MovieDetectAI plans and billing options.'],
@@ -23,9 +24,11 @@ export function sitemap(origin){
 export function pageTags(url,origin,movie,noIndex=false){
   const canonical=new URL(url.pathname,origin);
   if(movie)canonical.searchParams.set('title',movie.id);
-  const [title,description]=movie?[movie.title+' ('+movie.year+') | MovieDetectAI',movie.description||pages['/watch'][1]]:pages[url.pathname]||pages['/'];
+  const [title,description]=movie?[movie.title+' ('+movie.year+') | MovieDetectAI',movie.description||pages['/watch'][1]]:
+    pages[url.pathname]||(url.pathname.startsWith('/people/')?['Cast and Crew | MovieDetectAI','Browse film and television credits.']:pages['/']);
   const photo=movie?.posterUrl||new URL('/icon-512.png',origin).href;
-  const noindex=noIndex||!Object.hasOwn(pages,url.pathname)||url.pathname==='/watch'&&url.searchParams.has('title')&&!movie;
+  const noindex=noIndex||!Object.hasOwn(pages,url.pathname)||url.pathname==='/watch'&&url.searchParams.has('title')&&!movie||
+    url.pathname==='/search'&&url.searchParams.has('q');
   const meta=(key,value,property=false)=>'<meta '+(property?'property':'name')+'="'+key+'" content="'+escape(value)+'">';
   return '<title>'+escape(title)+'</title>'+meta('description',description.slice(0,220))+
     (noindex?meta('robots','noindex, follow'):'<link rel="canonical" href="'+escape(canonical.href)+'">')+

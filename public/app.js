@@ -22,10 +22,10 @@ const [{titles,prices,plans,subscriptionPrices={},playable=[]}, capabilities, li
 ]);
 const routeNames = ['Home','Movies','TV Shows','Watchlist','Live'];
 const routes = ['/','/movies','/tv-shows','/watchlist','/sports'];
-const pagePaths = [...routes,'/genres','/detect','/watch','/live','/library','/plans','/pricing','/signin','/signup','/profile','/forgot-password','/reset-password','/verify-email','/recover','/status','/contact',...Object.keys(info)];
+const pagePaths = [...routes,'/genres','/detect','/watch','/search','/live','/library','/plans','/pricing','/signin','/signup','/profile','/forgot-password','/reset-password','/verify-email','/recover','/status','/contact',...Object.keys(info)];
 const footerGroups = {
   Product:[['Home','/'],['Movies','/movies'],['TV Shows','/tv-shows'],['Genres','/genres'],['Pricing','/pricing']],
-  Features:[['Movie Search','/movies'],['TV Search','/tv-shows'],['Watchlist','/watchlist'],['Help & FAQ','/help'],['Pricing','/pricing']],
+  Features:[['Search the Catalog','/search'],['Movie Search','/movies'],['TV Search','/tv-shows'],['Watchlist','/watchlist'],['Help & FAQ','/help'],['Pricing','/pricing']],
   Company:[['About','/about'],['Contact','/contact'],['Privacy Policy','/privacy'],['Terms of Service','/terms'],['Playback Agreement','/playback-agreement'],['Copyright Policy','/copyright']],
   Support:[['Help & FAQ','/help'],['Contact Support','/contact'],['Profile','/profile'],['Sign In','/signin']]
 };
@@ -167,7 +167,8 @@ const escape = value => String(value).replace(/[&<>"']/g,char => ({'&':'&amp;','
 const formatMoney=(value,currency)=>new Intl.NumberFormat(state.language,{style:'currency',currency}).format(value/100);
 const formatDate=value=>new Intl.DateTimeFormat(state.language,{dateStyle:'medium'}).format(new Date(value));
 const artwork = id => '/art/'+id+'.jpg';
-const route = () => pagePaths.includes(location.pathname) ? location.pathname : '/';
+const personPath=/^\/people\/([1-9]\d{0,11})$/;
+const route=()=>personPath.test(location.pathname)?'/people':pagePaths.includes(location.pathname)?location.pathname:'/';
 let homeFeedData=initialHomeFeed;
 const homeMovieIndex=new Map();
 function indexHomeFeed(data){
@@ -994,6 +995,50 @@ function catalogSort(params){
   return '<select name="sort" aria-label="Sort results"><option value="">Newest first</option><option value="az" '+
     (params.get('sort')==='az'?'selected':'')+'>A–Z</option></select>';
 }
+const discoveryKeys=['nowPlaying','runtimeMin','originalLanguage','offer','provider'];
+const discoveryOffers={flatrate:'Subscription',free:'Free',ads:'With ads',rent:'Rent',buy:'Buy'};
+const discoveryOrders={popular:'Most popular',top:'Top rated'};
+const advancedDiscovery=params=>discoveryKeys.some(key=>Boolean(params.get(key)))||Object.hasOwn(discoveryOrders,params.get('sort'));
+function filterOptions(entries,value){
+  return entries.map(([id,name])=>'<option value="'+escape(id)+'"'+(String(id)===value?' selected':'')+'>'+escape(name)+'</option>').join('');
+}
+function discoveryControls(kind,params){
+  const market=new Intl.DisplayNames(state.language,{type:'region'}).of(state.country);
+  const languages=new Intl.DisplayNames(state.language,{type:'language'});
+  const originalLanguages=['ar','en','fr','hi','it','ja','ko','pt','es','tr','yo','zh']
+    .map(code=>[code,languages.of(code)]).sort((a,b)=>a[1].localeCompare(b[1],state.language));
+  const provider=params.get('provider')||'';
+  return '<details class="catalog-discovery"'+(advancedDiscovery(params)?' open':'')+'><summary>More discovery filters</summary>'+
+    '<form class="catalog-selects" data-discovery-form data-kind="'+kind+'">'+
+    (kind==='movie'?'<label>Release<select name="nowPlaying">'+filterOptions([['','Any release'],['1','In theaters in '+market]],params.get('nowPlaying'))+'</select></label>':'')+
+    '<label>Original language<select name="originalLanguage">'+filterOptions([['','Any language'],...originalLanguages],params.get('originalLanguage'))+'</select></label>'+
+    '<label>Minimum runtime<select name="runtimeMin">'+filterOptions([['','Any runtime'],['30','30 min'],['60','60 min'],['90','90 min'],['120','120 min']],params.get('runtimeMin'))+'</select></label>'+
+    '<label>Availability in '+escape(market)+'<select name="offer">'+filterOptions([['','Any offer'],...Object.entries(discoveryOffers)],params.get('offer'))+'</select></label>'+
+    '<label>Provider<select name="provider" data-catalog-providers>'+filterOptions([['','Any provider'],...(provider?[[provider,'Selected provider']]:[])],provider)+'</select></label>'+
+    '<label>Sort<select name="sort">'+filterOptions([['','Newest first'],['az','A–Z'],...Object.entries(discoveryOrders)],params.get('sort'))+'</select></label>'+
+    '<button type="submit" class="button outline">Browse results</button></form>'+
+    '<p class="form-status" data-provider-status role="status"></p>\n<small>Availability data by JustWatch via TMDB.</small></details>';
+}
+async function loadCatalogProviders(){
+  const select=main.querySelector('[data-catalog-providers]');
+  if(!select)return;
+  const details=select.closest('details');
+  if(!details.open){
+    details.addEventListener('toggle',()=>{if(details.open&&select.isConnected)void loadCatalogProviders();},{once:true});
+    return;
+  }
+  const params=new URLSearchParams({type:select.form.dataset.kind,market:state.country,language:state.language});
+  const status=details.querySelector('[data-provider-status]');
+  try{
+    const {providers}=await getJson('/api/catalog/providers?'+params);
+    if(!select.isConnected)return;
+    const selected=select.value;
+    const entries=providers.map(({id,name})=>[id,name]);
+    if(selected&&!entries.some(([id])=>String(id)===selected))entries.unshift([selected,'Selected provider']);
+    select.innerHTML=filterOptions([['','Any provider'],...entries],selected);
+    status.textContent=providers.length?'':'No provider filters are listed for this market.';
+  }catch{if(select.isConnected)status.textContent='Provider filters are temporarily unavailable.';}
+}
 function loadFreeMovieSection(section){
   const scope=section.dataset.freeScope;
   const request=scope==='youtube'?
@@ -1071,6 +1116,7 @@ function watch(kind='all') {
   const free=params.get('free')==='1';
   if(free&&kind==='all')return freeMovieSection(true,params.get('source'));
   const upcomingOnly=params.get('upcoming')==='1';
+  const advanced=capabilities.tmdbCatalog&&kind!=='all'&&!query&&!free&&!upcomingOnly&&advancedDiscovery(params);
   const countryNames=new Intl.DisplayNames(state.language,{type:'region'});
   const countryOptions=[...new Set(items.flatMap(title=>title.productionCountries||[]))]
     .sort((a,b)=>countryNames.of(a).localeCompare(countryNames.of(b),state.language));
@@ -1081,7 +1127,7 @@ function watch(kind='all') {
       return alphabetical?byName:b.year-a.year||byName;
     });
   const options=(values,current)=>values.map(value=>'<option '+(value===current?'selected':'')+'>'+value+'</option>').join('');
-  const browseShelves=active==='All' && !genre && !query && !year && !rating && !production && !industry && !alphabetical && !free && !upcomingOnly;
+  const browseShelves=active==='All' && !genre && !query && !year && !rating && !production && !industry && !alphabetical && !free && !upcomingOnly&&!advanced;
   const catalogContent=kind==='tv' && browseShelves
     ? shelf('Trending TV Shows',trendingShows,'/tv-shows',{id:'trending-shows'})+
       shelf('New Releases',newestShows.slice(0,9),'/tv-shows',{id:'new-shows'})+
@@ -1098,10 +1144,10 @@ function watch(kind='all') {
   const extended=kind!=='all'&&!free&&!upcomingOnly&&
     (!production||!industry||production===filmIndustries[industry]);
   const remote=extended?'<section class="section extended-catalog" data-kind="'+kind+'" data-country="'+
-    escape(production||filmIndustries[industry]||'')+'"><h2>More titles from TMDb</h2><div data-extended-results></div>'+
+    escape(production||filmIndustries[industry]||'')+'"'+(advanced||query?' data-auto-discover':'')+'><h2>'+(advanced?'Discovery results':'More titles from TMDB')+'</h2><div data-extended-results></div>'+
     '<button type="button" class="button outline" data-action="extended-catalog" data-page="1">Search more titles</button>'+
     '<p class="form-status" role="status"></p></section>':'';
-  const heading=upcomingOnly?'Coming Soon':free?'Watch Free':kind==='tv'?'TV Shows':kind==='movie'?'Discover Movies':t('Explore the catalog');
+  const heading=advanced&&params.get('nowPlaying')==='1'?'Now Playing':upcomingOnly?'Coming Soon':free?'Watch Free':kind==='tv'?'TV Shows':kind==='movie'?'Discover Movies':t('Explore the catalog');
   const intro=kind==='tv'?'Find series by title, story clues, mood, and watch interest.':'Search movie titles and clues, then open trailers and available watch options.';
   const featured=kind!=='all'?hero(heading):'';
   return featured+(kind==='movie'&&browseShelves?freeMovieSection():'')+'<section class="catalog-hero '+(kind==='tv'?'catalog-tv':'')+'"><div class="page-heading reference-intro">'+
@@ -1114,11 +1160,79 @@ function watch(kind='all') {
     '<select name="country" aria-label="Production country"><option value="">All Countries</option>'+countryOptions.map(code=>'<option value="'+code+'" '+(production===code?'selected':'')+'>'+escape(countryNames.of(code))+'</option>').join('')+'</select>'+
     '<select name="industry" aria-label="Film industry"><option value="">All Film Industries</option>'+
     options(Object.keys(filmIndustries).filter(name=>countryOptions.includes(filmIndustries[name])).sort((a,b)=>a.localeCompare(b)),industry)+
-    '</select>'+catalogSort(params)+
+    '</select>'+(advanced?'':catalogSort(params))+
     '<button type="submit" class="button outline">Apply filters</button></div></form>'+
+    (capabilities.tmdbCatalog?'<div class="catalog-shortcuts"><a class="inline-link" href="/search" data-nav>Search movies, TV and people</a>'+
+      (kind==='movie'?'<a class="inline-link" href="/movies?nowPlaying=1&amp;sort=popular" data-nav>Now Playing</a>':'')+'</div>':'')+
+    (capabilities.tmdbCatalog&&kind!=='all'&&!free?discoveryControls(kind,params):'')+
     (kind==='all'?'<div class="tabs"><button data-action="filter" data-value="Playable sample" aria-pressed="'+(active==='Playable sample')+'">Playable sample</button></div>':'')+
-    (query||genre||year||rating||production||industry||alphabetical||free||upcomingOnly?'<a class="inline-link clear-catalog" data-nav href="'+route()+'">Clear search and filters</a>':'')+
-    '</div></section>'+catalogContent+remote+(state.user&&browseShelves&&optionalCookiesAllowed()?recommendationSection(kind):'');
+    (query||genre||year||rating||production||industry||alphabetical||free||upcomingOnly||advanced?'<a class="inline-link clear-catalog" data-nav href="'+route()+'">Clear search and filters</a>':'')+
+    '</div></section>'+(advanced&&extended?'':catalogContent)+remote+(state.user&&browseShelves&&optionalCookiesAllowed()?recommendationSection(kind):'');
+}
+
+const searchScopes={all:'All results',movie:'Movies',tv:'TV shows',person:'People'};
+function peopleCards(people){
+  return '<ul class="people-grid">'+people.map(person=>'<li><a class="person-card" href="/people/'+person.id+'" data-nav>'+
+    (person.photo?'<img src="'+escape(person.photo)+'" alt="" width="185" height="278" loading="lazy">':
+      '<span class="person-placeholder" aria-hidden="true">'+escape([...person.name][0]||'')+'</span>')+
+    '<span><strong>'+escape(person.name)+'</strong>'+(person.role||person.department?'<small>'+escape(person.role||person.department)+'</small>':'')+'</span></a></li>').join('')+'</ul>';
+}
+function catalogSearchPage(){
+  const params=new URLSearchParams(location.search);
+  const q=(params.get('q')||'').trim().slice(0,150);
+  const scope=Object.hasOwn(searchScopes,params.get('scope'))?params.get('scope'):'all';
+  return '<section class="page-heading"><h1>Search the catalog</h1></section><section class="section catalog-search-page">'+
+    '<form class="catalog-search" data-global-search><div class="catalog-query"><input name="q" type="search" required maxlength="150" aria-label="Movie, TV show or person" '+
+    'placeholder="Movie, TV show or person" value="'+escape(q)+'"><button class="button">'+icon('search')+' Search</button></div></form>'+
+    (q?'<nav class="catalog-shortcuts" aria-label="Search categories">'+Object.entries(searchScopes).map(([key,label])=>
+      '<a class="button outline" href="/search?'+escape(new URLSearchParams({q,scope:key}))+'" data-nav'+(key===scope?' aria-current="page"':'')+'>'+label+'</a>').join('')+'</nav>'+
+      '<div data-global-results data-query="'+escape(q)+'" data-scope="'+scope+'">'+
+      Object.entries(searchScopes).filter(([key])=>key!=='all').map(([key,label])=>'<section class="catalog-result-group" data-result-kind="'+key+'" hidden><h2>'+label+'</h2><div></div></section>').join('')+
+      '<p role="status" class="form-status"></p><button class="button outline" type="button" data-action="global-more" data-page="1" hidden>Load more</button></div>':'')+'</section>';
+}
+async function loadGlobalSearch(button){
+  const section=button?.closest('[data-global-results]');
+  if(!section||button.disabled)return;
+  const status=section.querySelector('[role="status"]');
+  const params=new URLSearchParams({q:section.dataset.query,scope:section.dataset.scope,page:button.dataset.page,language:state.language});
+  button.disabled=true;
+  status.innerHTML=loadingStatus('Searching the catalog…');
+  try{
+    const {results,nextPage}=await getJson('/api/catalog/search?'+params);
+    if(!section.isConnected)return;
+    const titles=results.flatMap(result=>result.title?[result.title]:[]);
+    indexHomeFeed({titles});
+    for(const group of section.querySelectorAll('[data-result-kind]')){
+      const kind=group.dataset.resultKind;
+      const entries=results.filter(result=>result.kind===kind);
+      if(!entries.length)continue;
+      group.hidden=false;
+      group.querySelector('div').insertAdjacentHTML('beforeend',kind==='person'?peopleCards(entries.map(item=>item.person)):cards(entries.map(item=>item.title)));
+    }
+    status.textContent=section.querySelector('[data-result-kind]:not([hidden])')?'':nextPage?'No matches on this page.':'No matching movies, TV shows, or people.';
+    button.hidden=!nextPage;
+    button.textContent='Load more';
+    if(nextPage)button.dataset.page=nextPage;
+  }catch{
+    if(section.isConnected){status.textContent='Catalog search is temporarily unavailable.';button.textContent='Try again';button.hidden=false;}
+  }finally{button.disabled=false;}
+}
+async function loadPersonPage(section){
+  if(!section)return;
+  const id=personPath.exec(location.pathname)?.[1];
+  const params=new URLSearchParams({id,language:state.language});
+  section.innerHTML=loadingStatus('Loading person…');
+  try{
+    const {person}=await getJson('/api/catalog/person?'+params);
+    if(!section.isConnected)return;
+    indexHomeFeed({movies:person.movies,series:person.series});
+    section.innerHTML='<div class="person-heading">'+(person.photo?'<img src="'+escape(person.photo)+'" alt="" width="342" height="513">':'')+
+      '<div><h1>'+escape(person.name)+'</h1>'+(person.department?'<p>'+escape(person.department)+'</p>':'')+
+      (person.birthday||person.birthplace?'<p>Born '+[person.birthday?releaseDateLabel(person.birthday):'',person.birthplace?'in '+person.birthplace:''].filter(Boolean).map(escape).join(' ')+'</p>':'')+
+      (person.biography?'<p class="person-biography">'+escape(person.biography)+'</p>':'')+'</div></div>'+
+      (person.movies.length?shelf('Selected Movies',person.movies,null):'')+(person.series.length?shelf('Selected TV Shows',person.series,null):'')+
+      '<p><small>Profile and credits provided by TMDB.</small></p>';
+  }catch{if(section.isConnected)section.innerHTML='<h1>Person unavailable</h1><p>The profile could not load. <a class="inline-link" href="/search" data-nav>Search the catalog</a>.</p>';}
 }
 
 function recommendationSection(kind){
@@ -1487,7 +1601,9 @@ function systemStatus() {
  return '<section class="page-heading"><h1>System Status</h1><p>Current capabilities of the MovieDetect preview.</p><div class="page-actions"><a class="button" href="/api/health">Health Check</a><a class="button outline" href="/contact" data-nav>Contact Support</a></div></section>'+
  '<section class="section event-grid">'+components.map(([name,description])=>'<article class="event-card"><h2>'+name+'</h2><p>'+description+'</p></article>').join('')+'</section>';
 }
-const views = {'/':home,'/detect':()=>detectBox(),'/watch':()=>watch(),'/movies':()=>watch('movie'),'/tv-shows':()=>watch('tv'),'/genres':genres,'/live':live,'/sports':live,'/library':library,'/watchlist':library,'/plans':()=>pricing(),'/pricing':referencePricing,'/profile':profile,'/signin':()=>authPage(),'/signup':()=>authPage(true),'/contact':contact,'/forgot-password':recovery,'/reset-password':recovery,'/verify-email':verifyEmail,'/recover':recovery,'/status':systemStatus};
+const views = {'/':home,'/detect':()=>detectBox(),'/watch':()=>watch(),'/search':catalogSearchPage,
+  '/people':()=>'<section class="section person-page" data-person-page></section>',
+  '/movies':()=>watch('movie'),'/tv-shows':()=>watch('tv'),'/genres':genres,'/live':live,'/sports':live,'/library':library,'/watchlist':library,'/plans':()=>pricing(),'/pricing':referencePricing,'/profile':profile,'/signin':()=>authPage(),'/signup':()=>authPage(true),'/contact':contact,'/forgot-password':recovery,'/reset-password':recovery,'/verify-email':verifyEmail,'/recover':recovery,'/status':systemStatus};
 for (const path of Object.keys(info)) views[path]=()=>information(path);
 let adsScript;
 function mountCatalogAd(path){
@@ -1559,6 +1675,11 @@ function render() {
   const oldWidget=main.querySelector('[data-widget-id]');
   if(oldWidget)window.turnstile?.remove(oldWidget.dataset.widgetId);
   endPreview({resumeHero:false}); renderChrome(); main.innerHTML = views[route()](); connectHeroPlayer(); syncHeroOverlays(); scheduleHero(); loadRegionalTrending(); mountCatalogAd(route());
+  void loadPersonPage(main.querySelector('[data-person-page]'));
+  void loadGlobalSearch(main.querySelector('[data-global-results] [data-action="global-more"]'));
+  void loadCatalogProviders();
+  const autoDiscover=main.querySelector('[data-auto-discover] [data-action="extended-catalog"]');
+  if(autoDiscover)void loadExtendedCatalog(autoDiscover);
   const sections=Promise.allSettled([loadFreeMovies(),loadUpcomingEpisodes(),populateHighlights()]);
   mountHumanVerification(main.querySelector('[data-human-widget]'));
   const firebasePanel=main.querySelector('[data-firebase-auth]');
@@ -1676,7 +1797,59 @@ function warmNexstreamConnection(){
   document.head.append(link);
 }
 
-function detail(id,{fromResults=false,scroll=0,focus=''}={}) {
+async function loadSeasonList(select){
+  const browser=select.closest('[data-episode-browser]');
+  const status=browser.querySelector('[role="status"]');
+  const list=browser.querySelector('.episode-list');
+  const season=select.value;
+  const request=String(Number(list.dataset.request||0)+1);
+  list.dataset.request=request;
+  const isCurrent=()=>browser.isConnected&&list.dataset.request===request;
+  list.replaceChildren();
+  status.innerHTML=loadingStatus('Loading episodes…');
+  const params=new URLSearchParams({id:browser.dataset.episodeBrowser,season,language:state.language});
+  try{
+    const {season:data}=await getJson('/api/catalog/season?'+params);
+    if(!isCurrent())return;
+    const today=new Date().toISOString().slice(0,10);
+    status.textContent=data.episodes.length?'':'No episodes are listed for this season.';
+    list.innerHTML=data.episodes.map(episode=>'<li class="episode-row">'+(episode.still?
+      '<img src="'+escape(episode.still)+'" width="300" height="169" alt="" loading="lazy">':'')+
+      '<div><h4>'+episode.number+'. '+escape(episode.name||'Episode '+episode.number)+'</h4>'+
+      '<small>'+[episode.airDate?releaseDateLabel(episode.airDate):'',episode.runtime?episode.runtime+' min':''].filter(Boolean).map(escape).join(' · ')+'</small>'+
+      (episode.overview?'<p>'+escape(episode.overview)+'</p>':'')+
+      (episode.airDate>today?'<small>Upcoming episode</small>':'<button type="button" class="button outline" data-action="episode-watch" data-value="'+episode.number+'" aria-label="Watch '+escape(episode.name||'episode '+episode.number)+'">Watch episode</button>')+'</div></li>').join('');
+  }catch{if(isCurrent())status.textContent='Episode details are unavailable. You can enter an episode number below.';}
+}
+async function loadTitleExtras(id,selectedSeason){
+  const cast=modal.querySelector('[data-title-cast]');
+  if(!cast||!capabilities.tmdbCatalog)return;
+  const browser=modal.querySelector('[data-episode-browser]');
+  try{
+    const {details}=await getJson('/api/catalog/title?'+new URLSearchParams({id,language:state.language}));
+    if(!details||!cast.isConnected)return;
+    if(details.cast.length||details.crew.length){
+      cast.hidden=false;
+      cast.innerHTML='<h3>Cast &amp; Crew</h3>'+(details.cast.length?peopleCards(details.cast.slice(0,8)):'')+
+        (details.cast.length>8||details.crew.length?'<details class="additional-credits"><summary>More cast and crew</summary>'+
+          (details.cast.length>8?peopleCards(details.cast.slice(8)):'')+(details.crew.length?'<h4>Crew</h4>'+peopleCards(details.crew):'')+'</details>':'')+
+        '<small>Credits provided by TMDB.</small>';
+    }
+    if(browser&&details.seasons.length){
+      const active=details.seasons.find(season=>String(season.number)===String(selectedSeason))||
+        details.seasons.find(season=>season.number>0)||details.seasons[0];
+      const options=details.seasons.map(season=>[season.number,season.name||'Season '+season.number]);
+      browser.hidden=false;
+      browser.innerHTML='<h3>Seasons and episodes</h3><label>Season<select data-tmdb-season>'+filterOptions(options,String(active.number))+
+        '</select></label><p role="status" class="form-status"></p><ol class="episode-list"></ol><small>Episode details provided by TMDB.</small>';
+      const manual=modal.querySelector('[data-manual-episode]');
+      manual.open=false;
+      manual.querySelector('summary').hidden=false;
+      await loadSeasonList(browser.querySelector('[data-tmdb-season]'));
+    }
+  }catch{}
+}
+function detail(id,{fromResults=false,scroll=0,focus='',season}={}) {
   const title=titleById(id);
   if(!title)return;
   warmNexstreamConnection();
@@ -1687,9 +1860,9 @@ function detail(id,{fromResults=false,scroll=0,focus=''}={}) {
   const viewing=archive?'Free viewing is listed with an external provider.':canPlay?'Playback is available to eligible viewers in MovieDetect.':title.sample?'This open film preview is available in MovieDetect.':title.trailer?'No verified watch provider is available yet. You can watch the trailer.':'No verified viewing option is available for this title.';
   const resume=resumePosition(id);
   const episodePicker=title.type==='tv'?
-    '<form class="episode-playback" data-episode-title="'+escape(id)+'"><label>Season <input name="season" type="number" min="0" max="999" value="1" required></label>'+
+    '<details data-manual-episode open><summary hidden>Enter season and episode numbers</summary><form class="episode-playback" data-episode-title="'+escape(id)+'"><label>Season <input name="season" type="number" min="0" max="999" value="1" required></label>'+
     '<label>Episode <input name="episode" type="number" min="1" max="9999" value="1" required></label>'+
-    '<button class="button" type="submit">Watch Episode</button></form>':'';
+    '<button class="button" type="submit">Watch Episode</button></form></details>':'';
   const watchAction=episodePicker?'':'<button type="button" class="button" data-action="detail-stream" data-value="'+escape(id)+'">'+
     icon('play')+' '+(resume?'Resume':title.openFilm?'Watch full film free':'Watch Now')+'</button>';
   const action=watchAction+(title.trailer?'<button type="button" class="button outline" data-action="inline-trailer" data-value="'+
@@ -1705,10 +1878,11 @@ function detail(id,{fromResults=false,scroll=0,focus=''}={}) {
   show('<article class="title-screen" data-title="'+id+'"><div class="detail-backdrop" style="--detail-art:url('+escape(title.backdropUrl||artwork(title.backdrop||title.poster||id))+')">'+
     '<div class="detail-media">'+bannerTrailer+'</div><div class="detail-heading"><div><h2>'+escape(title.title)+'</h2>'+titleMeta(title)+'</div>'+
     (matched?confidenceBadge(matched):'')+'</div></div><div class="detail-columns"><div>'+genreTags(title)+
-    '<section><h3>Overview</h3><p>'+escape(title.description)+'</p></section>'+(title.cast?'<section><h3>Cast &amp; Crew</h3><p>'+escape(title.cast)+'</p></section>':'')+
+    '<section><h3>Overview</h3><p>'+escape(title.description)+'</p></section><section data-title-cast'+(title.cast?'':' hidden')+'>'+
+    (title.cast?'<h3>Cast &amp; Crew</h3><p>'+escape(title.cast)+'</p>':'')+'</section>'+
     '<div class="detail-actions">'+action+watchlistButton(id)+'<button type="button" class="button outline" data-action="notify-title" data-value="'+id+'">Notify Me</button>'+'<button type="button" class="button outline" data-action="title-feedback" data-value="'+id+'">'+icon('message')+' Feedback</button>'+shareMenu(title)+'</div>'+
     '<p class="title-playback-status">Select Watch Now or Watch Episode to check full playback.</p>'+
-    episodePicker+(title.type==='tv'?'<details class="tv-schedule"><summary>Episode schedule</summary><div data-tv-schedule></div></details>':'')+(releaseDate(title)?'<p>Scheduled '+releaseDateLabel(releaseDate(title))+
+    (episodePicker?'<section class="episode-browser" data-episode-browser="'+escape(id)+'" hidden></section>'+episodePicker:'')+(title.type==='tv'?'<details class="tv-schedule"><summary>Episode schedule</summary><div data-tv-schedule></div></details>':'')+(releaseDate(title)?'<p>Scheduled '+releaseDateLabel(releaseDate(title))+
       (title.releaseSource?' · <a class="inline-link" href="'+escape(title.releaseSource)+'" target="_blank" rel="noopener">Release source</a>':'')+'</p>':'')+
     '</div><aside><details class="watch-options-dropdown"><summary>Legal Watch Options</summary><div class="watch-options-scroll" role="region" aria-label="Provider listings" tabindex="0"><p class="watch-note">'+viewing+'</p>'+
     (archive?'<div class="watch-provider"><span>'+escape(archive.name)+'<small>Free · US listing</small></span></div>':'')+
@@ -1717,6 +1891,7 @@ function detail(id,{fromResults=false,scroll=0,focus=''}={}) {
     '<div class="regional-providers" data-watch-id="'+id+'"></div>'+
     (title.type==='tv'&&capabilities.episodeListings?'<button type="button" class="button outline" data-action="episode-listings" data-value="'+escape(id)+'">Browse episode availability</button><div data-episode-listings aria-live="polite"></div>':'')+'</div></details><section><h3>Ratings &amp; Reviews</h3>'+rating+'<div data-omdb></div></section></aside></div>'+(similar.length?'<section class="detail-similar"><h3>Similar titles</h3>'+cards(similar)+'</section>':'')+
     '<div class="detail-rails"><div data-title-recommendations>'+recommendationsRail(picks)+'</div>'+shelf('Trending Now',trending,null)+'</div></article>','detail');
+  void loadTitleExtras(id,season);
   loadTitleRecommendations(id);
   const schedulePanel=modal.querySelector('.tv-schedule');
   schedulePanel?.addEventListener('toggle',async()=>{
@@ -2428,6 +2603,32 @@ function listenForClue(button){
   try {button.disabled=true;status.textContent='Listening…';capture.start();}
   catch {voiceCapture=null;button.disabled=false;status.textContent='Speech recognition is unavailable.';}
 }
+async function loadExtendedCatalog(button){
+  const container=button.closest('.extended-catalog');
+  const status=container.querySelector('[role="status"]');
+  const params=new URLSearchParams(location.search);
+  params.set('type',container.dataset.kind);
+  params.set('country',container.dataset.country);
+  params.set('market',state.country);
+  params.set('language',state.language);
+  params.set('page',button.dataset.page);
+  if(button.dataset.index==='1')params.set('index','1');
+  button.disabled=true;
+  status.innerHTML=loadingStatus('Checking the extended catalog…');
+  try{
+    const data=await getJson('/api/catalog/discover?'+params);
+    if(!container.isConnected)return;
+    const used=new Set([...main.querySelectorAll('.rail-card[data-title]')].map(card=>card.dataset.title));
+    const results=data.results.filter(title=>!used.has(title.id));
+    indexHomeFeed({results});
+    if(results.length)container.querySelector('[data-extended-results]').insertAdjacentHTML('beforeend',cards(results));
+    status.textContent=results.length?results.length+' additional titles loaded.':data.nextPage?'No new matches on this page.':'No more matching titles.';
+    if(data.source==='index')button.dataset.index='1';
+    if(data.nextPage){button.dataset.page=data.nextPage;button.textContent='Load more titles';}
+    else button.hidden=true;
+  }catch{if(container.isConnected){status.textContent='The extended catalog is temporarily unavailable.';button.textContent='Try again';}}
+  finally{button.disabled=false;}
+}
 const actions = {
   'cookie-settings':()=>{const panel=cookiePanel();panel.hidden=false;panel.querySelector('button').focus();},
   'dismiss-install':dismissInstallReminder,
@@ -2526,29 +2727,14 @@ const actions = {
   },
   'more-free-movies':(page,button)=>loadMoreFreeMovies(Number(page),button),
   'rail-prev':(_,button)=>moveRail(button,-1), 'rail-next':(_,button)=>moveRail(button,1),
-  'extended-catalog':async(_,button)=>{
-    const container=button.closest('.extended-catalog');
-    const status=container.querySelector('[role="status"]');
-    const params=new URLSearchParams(location.search);
-    params.set('type',container.dataset.kind);
-    params.set('country',container.dataset.country);
-    params.set('page',button.dataset.page);
-    if(button.dataset.index==='1')params.set('index','1');
-    button.disabled=true;
-    status.innerHTML=loadingStatus('Checking the extended catalog…');
-    try{
-      const data=await getJson('/api/catalog/discover?'+params);
-      if(!container.isConnected)return;
-      const used=new Set([...main.querySelectorAll('.rail-card[data-title]')].map(card=>card.dataset.title));
-      const results=data.results.filter(title=>!used.has(title.id));
-      indexHomeFeed({results});
-      if(results.length)container.querySelector('[data-extended-results]').insertAdjacentHTML('beforeend',cards(results));
-      status.textContent=results.length?results.length+' additional titles loaded.':data.nextPage?'No new matches on this page.':'No more matching titles.';
-      if(data.source==='index')button.dataset.index='1';
-      if(data.nextPage){button.dataset.page=data.nextPage;button.textContent='Load more titles';}
-      else button.hidden=true;
-    }catch(error){status.textContent=error.message;}
-    finally{button.disabled=false;}
+  'extended-catalog':(_,button)=>loadExtendedCatalog(button),
+  'global-more':(_,button)=>loadGlobalSearch(button),
+  'episode-watch':(episode,button)=>{
+    const browser=button.closest('[data-episode-browser]');
+    const id=browser.dataset.episodeBrowser;
+    const season=browser.querySelector('[data-tmdb-season]').value;
+    detailReturn={id,season,fromResults:Boolean(resultReturn&&!resultReturn.chat),scroll:dialog.scrollTop};
+    void openStream('episode',id,[],{season,episode});
   },
   'more-catalog':()=>{
     const url=new URL(location.href);
@@ -2598,6 +2784,7 @@ const actions = {
   upfront:value=>checkout(+value,false,activeQuote?.term||3),split:value=>checkout(+value,true,activeQuote?.term||3),
 };
 document.addEventListener('change',event=>{
+  if(event.target.matches('[data-tmdb-season]')){void loadSeasonList(event.target);return;}
   if(!event.target.matches('[data-billing-term]'))return;
   selectedBillingTerm=Number(event.target.value);
   if(dialog.contains(event.target))show(pricing(true));
@@ -2704,6 +2891,21 @@ document.addEventListener('submit',async event=>{
     return;
   }
   const form=event.target;
+  if(form.matches('[data-global-search]')){
+    event.preventDefault();
+    const q=new FormData(form).get('q').trim();
+    if(q)navigate('/search?'+new URLSearchParams({q}));
+    return;
+  }
+  if(form.matches('[data-discovery-form]')){
+    event.preventDefault();
+    const params=new URLSearchParams(location.search);
+    for(const key of ['q','page','free','upcoming'])params.delete(key);
+    for(const [key,value] of new FormData(form)){if(value)params.set(key,value);else params.delete(key);}
+    state.filter='All';
+    navigate(location.pathname+(params.size?'?'+params:''));
+    return;
+  }
   if(form.id==='manual-payment-request'){
     event.preventDefault();
     const button=event.submitter;
@@ -2820,6 +3022,10 @@ document.addEventListener('submit',async event=>{
    state.filter='All';
    params.delete('page');
    for(const [key,value] of new FormData(form)) {if(value.trim()) params.set(key,value.trim()); else params.delete(key);}
+   if(params.get('q')&&['/movies','/tv-shows'].includes(route())){
+     for(const key of discoveryKeys)params.delete(key);
+     if(Object.hasOwn(discoveryOrders,params.get('sort')))params.delete('sort');
+   }
    navigate(location.pathname+(params.size?'?'+params:'')); return;
   }
   if(['media-clue-form','voice-clue-form'].includes(form.id)){

@@ -10,7 +10,7 @@ import { pipeline } from 'node:stream/promises';
 
 const root = fileURLToPath(new URL('./public', import.meta.url));
 const formats = { '.png':'image/png', '.mjs':'text/javascript; charset=utf-8', '.json':'application/json; charset=utf-8', '.webmanifest':'application/manifest+json', '.svg':'image/svg+xml', '.html':'text/html; charset=utf-8', '.js':'text/javascript; charset=utf-8', '.css':'text/css; charset=utf-8', '.jpg':'image/jpeg', '.mp4':'video/mp4' };
-const pages = ['/', '/detect','/watch','/live','/library','/plans','/movies','/tv-shows','/genres','/sports','/pricing','/watchlist','/features','/signin','/signup','/profile','/forgot-password','/reset-password','/verify-email','/recover','/status','/help','/contact','/about','/privacy','/terms','/playback-agreement','/copyright'];
+const pages = ['/', '/detect','/watch','/search','/live','/library','/plans','/movies','/tv-shows','/genres','/sports','/pricing','/watchlist','/features','/signin','/signup','/profile','/forgot-password','/reset-password','/verify-email','/recover','/status','/help','/contact','/about','/privacy','/terms','/playback-agreement','/copyright'];
 const viewerPages=new Set(['/profile','/library','/watchlist']);
 const adminPages=new Set(['/admin','/admin/','/admin/index.html']);
 const backend=new URL(process.env.BACKEND_URL||'http://127.0.0.1:4100');
@@ -133,7 +133,7 @@ createServer(async(req,res)=>{
       res.writeHead(200,{'Content-Type':isMap?'application/xml; charset=utf-8':'text/plain; charset=utf-8'});
       return res.end(req.method==='HEAD'?undefined:body);
     }
-    if(pages.includes(path)){
+    if(pages.includes(path)||/^\/people\/[1-9]\d{0,11}$/.test(path)){
       if(path==='/reset-password'){
         res.setHeader('Cache-Control','private, no-store');
         res.setHeader('Referrer-Policy','no-referrer');
