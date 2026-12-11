@@ -429,6 +429,10 @@ section:has(>.plan-grid)>h2{margin-bottom:14px}
 .info-list article{border:0;border-radius:0}
 .info-list article+article{border-top:1px solid #24414a}
 .info-list article h2{font-size:18px;letter-spacing:0}
+.info-list{grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere}
+.policy-links{display:flex;flex-wrap:wrap;gap:8px 16px}
+.policy-links p{min-width:0;margin:0}
+.policy-links a{white-space:normal;overflow-wrap:anywhere}
 .reference-intro p{margin-left:auto;margin-right:auto}
 .contact-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .watch-provider{display:flex;align-items:center;justify-content:space-between;border:1px solid #345b60;border-radius:10px;background:#0d2830;color:#edf7f7;padding:11px;margin-top:9px;font-size:14px}
@@ -952,6 +956,13 @@ body:has(#dialog[open]){overflow:hidden}
 .rail-card .card-play-icon svg,.rail-card .release-card-action svg{width:18px;height:18px}
 .rail-card:has(.release-card-action) .card-controls{flex-wrap:nowrap;gap:4px;left:7px;right:7px;max-width:none}
 .rail-card:has(.release-card-action) .card-controls .card-mute{display:none}
+@media(max-width:720px){
+ .rail-card{display:grid;grid-template:minmax(0,1fr) auto auto / minmax(0,1fr)}
+ .rail-card .card-caption{position:static;grid-area:2 / 1;margin:0 8px;overflow-wrap:anywhere}
+ .rail-card .card-caption strong{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+ .rail-card .card-controls{position:static;grid-area:3 / 1;margin:5px 6px 7px;max-width:none;opacity:1;pointer-events:auto}
+ .rail-card .card-play[data-action="card-preview"]>span{display:none}
+}
 .event-shortcuts{grid-template-columns:repeat(auto-fit,minmax(74px,1fr))}
 .event-shortcuts a span{width:43px;height:43px;border:1px solid #285454;background:#102d32;color:#69e1d3;display:grid;place-items:center}
 .event-shortcuts svg{width:24px;height:24px}

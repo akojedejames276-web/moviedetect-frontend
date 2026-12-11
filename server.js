@@ -134,6 +134,10 @@ createServer(async(req,res)=>{
       return res.end(req.method==='HEAD'?undefined:body);
     }
     if(pages.includes(path)){
+      if(path==='/reset-password'){
+        res.setHeader('Cache-Control','private, no-store');
+        res.setHeader('Referrer-Policy','no-referrer');
+      }
       const tags=pageTags(url,publicOrigin,await sharedTitle(url),Boolean(qaAuthorization));
       const ads=adsConfigured&&!qaAuthorization?'<meta name="moviedetect-ads" content="'+adsClient+' '+adsSlot+'">':'';
       const pwa=qaAuthorization?'':'<meta name="moviedetect-pwa" content="enabled">';

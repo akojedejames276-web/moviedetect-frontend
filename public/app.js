@@ -165,7 +165,6 @@ const marks = ['text','mic','image','audio','video','face'];
 const modes = ['Text','Voice','Image','Audio','Video','Face'];
 const escape = value => String(value).replace(/[&<>"']/g,char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const formatMoney=(value,currency)=>new Intl.NumberFormat(state.language,{style:'currency',currency}).format(value/100);
-const money=value=>formatMoney(value,state.currency);
 const formatDate=value=>new Intl.DateTimeFormat(state.language,{dateStyle:'medium'}).format(new Date(value));
 const artwork = id => '/art/'+id+'.jpg';
 const route = () => pagePaths.includes(location.pathname) ? location.pathname : '/';
@@ -533,7 +532,7 @@ function cards(items,{featured=false,upcoming=false,editorial=false}={}) {
     const saved=state.user?.saved.includes(title.id);
     const notify=upcoming?'<button type="button" class="icon-button release-card-action" data-action="notify-title" data-value="'+title.id+'" aria-label="Notify Me about '+escape(title.title)+'" title="Notify me">'+icon('bell')+'</button>':'';
     const tools='<div class="card-controls">'+previewControls(title.trailer,title.id,upcoming)+notify+
-      '<button type="button" class="icon-button" data-action="card-save" data-value="'+title.id+'" aria-label="'+(saved?'Remove ':'Add ')+title.title+(saved?' from watchlist':' to watchlist')+'">'+icon(saved?'check':'plus')+'</button></div>';
+      '<button type="button" class="icon-button" data-action="card-save" data-value="'+title.id+'" aria-label="'+escape((saved?'Remove ':'Add ')+title.title+(saved?' from watchlist':' to watchlist'))+'">'+icon(saved?'check':'plus')+'</button></div>';
     const date=upcoming?releaseDateLabel(releaseDate(title)):title.year;
     const label='Details for '+title.title;
     const card=posterCard({...title,lookupPreviewId:title.id},poster(title),
@@ -563,7 +562,12 @@ function updatePreview() {
   const {card,playing,muted,loaded,failed}=inlinePreview;
   card.classList.toggle('preview-visible',loaded && playing && !failed);
   const toggle=card.querySelector('[data-action="card-preview"]');
-  if(toggle)toggle.innerHTML=icon(playing?'pause':'play')+'<span>'+(playing?'Pause':'Play')+'</span>';
+  if(toggle){
+    const label=playing?'Pause preview':'Play preview';
+    toggle.innerHTML=icon(playing?'pause':'play')+'<span>'+(playing?'Pause':'Play')+'</span>';
+    toggle.setAttribute('aria-label',label);
+    toggle.title=label;
+  }
   const sound=card.querySelector('.card-mute');
   if(sound){
     sound.innerHTML=icon(muted?'mute':'volume');
@@ -1162,28 +1166,28 @@ function library() {
 }
 let selectedBillingTerm=1;
 const billingLabels={1:'Monthly',3:'Quarterly',12:'Yearly'};
+const billingCurrency='NGN';
 function pricing(inPopup=false) {
   const heading=inPopup?'h2':'h1';
-  const tiers=subscriptionPrices[state.currency]||subscriptionPrices.USD||[];
+  const tiers=subscriptionPrices[billingCurrency]||[];
   const benefits={
     Standard:['Full playback for eligible movies and TV episodes','Watchlist and viewing progress across devices','Manage your membership and payments in Profile'],
     Premium:['Everything in Standard','Eligible live broadcasts and event replays','Save reminders for upcoming events']
   };
   const list=items=>'<ul>'+items.map(item=>'<li>'+icon('check')+escape(item)+'</li>').join('')+'</ul>';
   return '<section class="comparison-page"><div class="page-heading reference-intro"><'+heading+'>Choose Your Plan</'+heading+'>'+
-    '<p>Compare viewing benefits and choose a billing period.</p><div class="billing-toolbar">'+
+    '<p>Plan prices and checkout are in Nigerian naira (NGN).</p><div class="billing-toolbar">'+
     '<label>Billing period <select data-billing-term>'+Object.entries(billingLabels).map(([term,label])=>
       '<option value="'+term+'" '+(Number(term)===selectedBillingTerm?'selected':'')+'>'+label+
-      (term==='3'?' · 10% off':term==='12'?' · 20% off':'')+'</option>').join('')+'</select></label>'+
-    '<button class="button outline button-small" data-action="settings">'+icon('globe')+' '+state.currency+'</button></div></div>'+
+      (term==='3'?' · 10% off':term==='12'?' · 20% off':'')+'</option>').join('')+'</select></label></div></div>'+
     '<div class="section comparison-grid">'+
     '<article class="plan-card comparison-card free"><div class="comparison-label"><h2>Free</h2><p class="plan-price"><strong>'+
-    money(0)+'</strong></p></div><div class="comparison-includes">'+list(['Browse and search the catalog','Watch available trailers','Find viewing options in your region'])+
+    formatMoney(0,billingCurrency)+'</strong></p></div><div class="comparison-includes">'+list(['Browse and search the catalog','Watch available trailers','Find viewing options in your region'])+
     '</div><a class="button" href="'+(state.user?'/watch':'/signup')+'" data-nav>Start Free</a></article>'+
     tiers.map(tier=>{
       const term=tier.terms.find(option=>option.months===selectedBillingTerm);
       return '<article class="plan-card comparison-card '+(tier.name==='Premium'?'monthly':'')+
-        '"><div class="comparison-label"><h2>'+escape(tier.name)+'</h2><p class="plan-price"><strong>'+money(term.total)+
+        '"><div class="comparison-label"><h2>'+escape(tier.name)+'</h2><p class="plan-price"><strong>'+formatMoney(term.total,billingCurrency)+
         '</strong> <small>per '+(term.months===1?'month':term.months===3?'quarter':'year')+'</small></p>'+
         (term.discount?'<p>Save '+term.discount+'% against monthly billing</p>':'')+'</div><div class="comparison-includes">'+
         list(benefits[tier.name]||[])+'</div><button class="button" type="button" data-action="subscription-checkout" data-value="'+
@@ -1213,7 +1217,7 @@ function authPage(signup=false) {
  '<div><h1>'+heading+'</h1><p>'+(signup?'Use an email you can access so you can verify your account.':'Enter your credentials to access your account.')+'</p></div>'+
  (signup?'<label>Full name<input name="name" required maxlength="100" autocomplete="name" placeholder="Enter your full name"></label>':'')+
  '<label>Email<input name="email" type="email" required maxlength="254" autocomplete="email" placeholder="Enter your email"></label><label>Password<input name="password" type="password" required maxlength="128" '+(signup?'minlength="8"':'')+' autocomplete="'+(signup?'new-password':'current-password')+'" placeholder="'+(signup?'At least 8 characters':'Enter your password')+'"></label>'+
- (signup?'<label>Confirm password<input name="confirmation" type="password" required placeholder="Confirm your password" autocomplete="new-password"></label><label class="check-label"><input required type="checkbox"> I agree to the <a href="/terms" target="_blank" rel="noopener">Terms of Service</a> and <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>.</label>':'<a class="inline-link" href="/recover" data-nav>Forgot password?</a>')+
+ (signup?'<label>Confirm password<input name="confirmation" type="password" required placeholder="Confirm your password" autocomplete="new-password"></label><label class="check-label"><input required type="checkbox"> I agree to the <a href="/terms" target="_blank" rel="noopener">Terms of Service</a> and <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>.</label>':'<a class="inline-link" href="/recover'+(supabase?'?provider=supabase':'')+'" data-nav>Forgot password?</a>')+
  (capabilities.humanSiteKey?'<div data-human-widget><p role="status">'+loadingStatus('Loading human verification…')+'</p></div>':'')+
  '<p role="status" class="form-status"></p><button class="button">'+heading+(supabase?' with Supabase':'')+'</button>'+
  (capabilities.supabaseAuth?'<a class="inline-link" href="'+escape(alternateProvider)+'" data-nav>'+(supabase?'Use MovieDetect credentials':'Use Supabase Auth')+'</a>':'')+
@@ -1272,7 +1276,8 @@ function profile() {
      (!user.emailVerified?(capabilities.email?'<button class="button outline" type="button" data-action="verify-email-request">Send verification link</button>':
      '<p>Verification email is currently unavailable.</p>'):'')+
      '<div class="account-row"><div><strong>Password recovery</strong><p>Use the recovery option for your sign-in method.</p></div>'+
-     '<a class="button outline" href="/forgot-password" data-nav>Reset password</a>'+
+     '<a class="button outline" href="/forgot-password" data-nav>Reset MovieDetect password</a>'+
+     (capabilities.supabaseAuth?'<a class="inline-link" href="/recover?provider=supabase" data-nav>Reset Supabase password</a>':'')+
      '<a class="inline-link" href="/signin" data-nav>Firebase sign-in options</a></div>'+
      (capabilities.supabaseAuth?'<a class="button outline" href="/signin?provider=supabase&amp;redirect=%2Fprofile" data-nav>Link Supabase sign-in</a>':''):
      '<div class="account-row"><div><strong>Phone sign-in</strong><p>Use your mobile number and SMS code to sign in.</p></div></div>')+
@@ -1398,7 +1403,7 @@ async function profilePicture(file){
 function information(path) {
  const [heading,intro,sections]=info[path];
  const policies=['/playback-agreement','/terms','/privacy','/copyright'];
- const links=policies.includes(path)?'<nav class="section" aria-label="Related policies">'+
+ const links=policies.includes(path)?'<nav class="section policy-links" aria-label="Related policies">'+
    policies.filter(policy=>policy!==path).map(policy=>'<p><a class="inline-link" href="'+policy+'" data-nav>'+
    escape(info[policy][0])+'</a></p>').join('')+'</nav>':'';
  return '<section class="reference-band info-banner"><div class="page-heading"><h1>'+heading+'</h1><p>'+intro+'</p><a class="button button-small" href="/contact" data-nav>Contact Support</a></div></section>'+
@@ -1456,11 +1461,19 @@ function contact(){
     '<button type="button" class="button outline" data-action="help-popup">Help &amp; FAQ</button></aside></section>';
 }
 function recovery() {
- const token=route()==='/reset-password'?location.hash.slice(1):'';
- const isReset=/^[a-f0-9]{64}$/.test(token);
- const form=isReset?'<form class="stack-form" id="reset-form"><label>New password<input name="password" type="password" autocomplete="new-password" required minlength="8" maxlength="128"></label><label>Confirm password<input name="confirmation" type="password" autocomplete="new-password" required minlength="8" maxlength="128"></label><p role="status" class="form-status"></p><button class="button">Reset password</button></form>':
-  '<form class="stack-form" id="recover-form"><label>Email address<input name="email" type="email" required maxlength="254" autocomplete="email"></label><p role="status" class="form-status"></p><button class="button">Send recovery link</button></form>';
- return '<section class="page-heading"><h1>Reset your password</h1><p>'+(isReset?'Choose a new password.':capabilities.email?'We’ll email a recovery link if the address is registered.':'Recovery email requires an email provider.')+'</p></section><section class="section">'+form+'<p><a class="inline-link" href="/signin" data-nav>Back to Sign In</a></p></section>';
+ const params=new URLSearchParams(location.search);
+ const supabase=params.get('provider')==='supabase';
+ const resetPage=route()==='/reset-password';
+ const token=supabase?params.get('code'):location.hash.slice(1);
+ const isReset=resetPage&&(supabase?/^[A-Za-z0-9_-]{16,128}$/:/^[a-f0-9]{64}$/).test(token||'');
+ const provider=supabase?' data-provider="supabase"':'';
+ const form=isReset?'<form class="stack-form" id="reset-form"'+provider+'><label>New password<input name="password" type="password" autocomplete="new-password" required minlength="8" maxlength="128"></label><label>Confirm password<input name="confirmation" type="password" autocomplete="new-password" required minlength="8" maxlength="128"></label><p role="status" class="form-status"></p><button class="button">Reset password</button></form>':
+  '<form class="stack-form" id="recover-form"'+provider+'><label>Email address<input name="email" type="email" required maxlength="254" autocomplete="email"></label><p role="status" class="form-status"></p><button class="button">Send recovery link</button></form>';
+ const message=isReset?'Choose a new password.':supabase?
+  (resetPage?'This recovery link is missing or expired. Request a new link.':'Open the Supabase recovery link in the same browser you use to request it.'):
+  capabilities.email?'We’ll email a recovery link if the address is registered.':'Recovery email requires an email provider.';
+ return '<section class="page-heading"><h1>Reset your password</h1><p>'+message+'</p></section><section class="section">'+form+
+  '<p><a class="inline-link" href="/signin'+(supabase?'?provider=supabase':'')+'" data-nav>Back to Sign In</a></p></section>';
 }
 function systemStatus() {
  const components=[
@@ -1617,8 +1630,7 @@ function preferenceFields() {
     '<label>Billing currency<select name="currency">'+options(Object.fromEntries(Object.keys(prices).map(key=>[key,key])),state.currency)+'</select></label>';
 }
 function settings() {
-  const fromPlans=dialog.dataset.panel==='plans';
-  show('<h2>'+t('Language and currency')+'</h2><form id="settings-form"'+(fromPlans?' data-from-plans':'')+'>'+
+  show('<h2>'+t('Language and currency')+'</h2><form id="settings-form">'+
     preferenceFields()+'<button class="button" type="submit">'+t('Done')+'</button></form>');
 }
 function shareTitleUrl(id){
@@ -2207,7 +2219,7 @@ async function checkout(plan,split=false,term=3) {
   const version=++quoteVersion;
   show('<h2>'+escape((subscriptionPrices.USD||[]).find(tier=>tier.id===plan)?.name||plans[plan]||'Checkout')+'</h2><p role="status">'+loadingStatus('Preparing the payment schedule…')+'</p>');
   try {
-    const quote=await post('/api/quote',{plan,currency:'NGN',split,term});
+    const quote=await post('/api/quote',{plan,currency:billingCurrency,split,term});
     if(version!==quoteVersion || !dialog.open)return;
     activeQuote={plan,currency:quote.currency,split,term};
     const paymentButton=quote.hosted?'<button class="button" data-action="confirm-quote">Continue to Monnify</button>':'<p role="status">Monnify checkout is awaiting configuration.</p>';
@@ -2771,8 +2783,7 @@ document.addEventListener('submit',async event=>{
     try{
       if(state.user)await post('/api/viewer/preferences',data);
       for(const key of viewerFields){state[key]=data[key];if(!state.user)persist(key,state[key]);}
-      if(form.hasAttribute('data-from-plans')){render();show(pricing(true),'plans');}
-      else if(form.hasAttribute('data-account-settings')){
+      if(form.hasAttribute('data-account-settings')){
         render();
         const saved=document.getElementById(form.id);
         if(saved){
@@ -2896,12 +2907,23 @@ document.addEventListener('submit',async event=>{
      const response=await post('/api/contact',payload);
      form.reset();status.textContent=response.delivered?'Message sent to support.':'Message recorded. Email delivery is currently unavailable.';
     } else if(form.id==='recover-form'){
-     if(capabilities.email)await post('/api/auth/recover',payload);
-     const firebase=await firebaseEmailClient({...payload,action:'reset'});
-     if(!capabilities.email&&!firebase)throw new Error('Password recovery is temporarily unavailable.');
+     if(form.dataset.provider==='supabase')await post('/api/auth/recover',{...payload,provider:'supabase'});
+     else{
+       if(capabilities.email)await post('/api/auth/recover',payload);
+       const firebase=await firebaseEmailClient({...payload,action:'reset'});
+       if(!capabilities.email&&!firebase)throw new Error('Password recovery is temporarily unavailable.');
+     }
      form.reset();status.textContent='If the address is registered, check your inbox for a recovery link.';
     } else if(form.id==='reset-form'){
      if(payload.password!==payload.confirmation)throw new Error('The passwords must match.');
+     if(form.dataset.provider==='supabase'){
+       const token=new URLSearchParams(location.search).get('code');
+       await post('/api/auth/reset',{token,password:payload.password,provider:'supabase'});
+       const signIn='/signin?provider=supabase';
+       state.user=null;state.memberships=[];state.payments=[];resetViewer();history.replaceState(null,'',signIn);navigate(signIn);
+       announce('Supabase password reset. Sign in with your new password.');
+       return;
+     }
      await post('/api/auth/reset',{token:location.hash.slice(1),password:payload.password});
      state.user=null;state.memberships=[];state.payments=[];resetViewer();history.replaceState(null,'','/signin');navigate('/signin');
      announce('Password reset. Sign in with your new password.');
