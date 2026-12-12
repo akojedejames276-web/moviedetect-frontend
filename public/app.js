@@ -2,6 +2,7 @@ import { matchCatalog } from '/api/offline-matcher.js';
 import { readPreference as load,writePreference as persist,queueProgress,pendingProgress,syncProgress } from './viewer-sync.js';
 import { matchMediaClue } from './media.js';
 import { info } from './info.js';
+const firebaseClientModule='/firebase-web.js?v=84';
 const main = document.querySelector('#main');
 const dialog = document.querySelector('#dialog');
 const modal = document.querySelector('#dialog-body');
@@ -338,7 +339,7 @@ function cookiePanel(){
       const path=route();
       void firebaseConfigRequest?.then(async ({config})=>{
         if(!config||!optionalCookiesAllowed()||route()!==path)return;
-        const {recordFirebasePage}=await import('/firebase-web.js');
+        const {recordFirebasePage}=await import(firebaseClientModule);
         if(optionalCookiesAllowed()&&route()===path)await recordFirebasePage(config,path);
       }).catch(()=>{});
       if(!main.querySelector('.catalog-ad'))mountCatalogAd(path);
@@ -1347,7 +1348,9 @@ function profile() {
   (member.paid&&!member.replaced?'<p>Paid through '+formatDate(member.accessUntil)+'</p>':'')+
   (member.nextDue&&!member.expired&&!member.paused?'<p>'+formatMoney(member.amountDue,member.currency)+' due '+formatDate(member.nextDue)+'</p>':'')+
   (member.canPause?'<button type="button" class="button outline" data-action="membership-pause" data-value="'+escape(member.id)+'" data-paused="'+String(member.paused)+'">'+(member.paused?'Resume membership':'Pause membership')+'</button>':'')+
-  (member.canPay?'<button class="button" data-action="pay-installment" data-value="'+member.id+'">Pay installment</button>':'')+'</article>').join('');
+  (member.canPay?'<button class="button" data-action="pay-installment" data-value="'+escape(member.id)+'">Pay installment</button>':'')+
+  (member.newCheckout?'<button class="button" data-action="restart-checkout" data-value="'+escape(member.id)+'">Start new checkout</button>':'')+
+  (member.requiresPaymentAssistance?'<button class="button outline" data-action="support">Contact support for this payment</button>':'')+'</article>').join('');
  const payment=new URLSearchParams(location.search).get('payment');
  const user=state.user;
  const avatar=user.avatar?'<img class="profile-avatar" alt="" src="'+escape(user.avatar)+'">':
@@ -1647,7 +1650,7 @@ async function firebaseEmailClient(payload){
   if(!config)return null;
   if(payload.action==='signup'&&capabilities.humanSiteKey)
     await post('/api/auth/signup',{humanToken:payload.humanToken,provider:'firebase'});
-  const {firebaseEmail}=await import('/firebase-web.js');
+  const {firebaseEmail}=await import(firebaseClientModule);
   return firebaseEmail(config,payload);
 }
 
@@ -1704,7 +1707,7 @@ function render() {
     firebaseConfigRequest??=getJson('/api/auth/firebase/config').catch(()=>{firebaseConfigRequest=null;return {};});
     void firebaseConfigRequest.then(async ({config})=>{
       if(!config)return;
-      const {mountFirebaseAuth,recordFirebasePage}=await import('/firebase-web.js');
+      const {mountFirebaseAuth,recordFirebasePage}=await import(firebaseClientModule);
       if(pageChanged&&route()===path&&optionalCookiesAllowed())await recordFirebasePage(config,path);
       if(!firebasePanel?.isConnected)return;
       mountFirebaseAuth(firebasePanel,config,()=>{
@@ -2452,7 +2455,13 @@ async function payMembership(payload,button) {
     await refreshMemberships();
     navigate('/profile');
     announce(result.pending?'Payment confirmation is pending.':'Test membership updated. No payment was taken.');
-  }catch(error){announce(error.message,true);}
+  }catch(error){
+    if(error.code==='MONNIFY_ORDER_INCOMPATIBLE'&&payload.id){
+      await refreshMemberships();
+      if(route()==='/profile')render();
+    }
+    announce(error.message,true);
+  }
   finally{if(button)button.disabled=false;}
 }
 function toggle(collection,id) { return collection.includes(id)?collection.filter(item=>item!==id):[...collection,id]; }
@@ -2540,7 +2549,7 @@ function trailer(id) {
 async function post(path,payload={}) {
  const response=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
  const data=await response.json();
- if(!response.ok) throw Object.assign(new Error(data.error || 'Try again.'),{status:response.status});
+ if(!response.ok) throw Object.assign(new Error(data.error || 'Try again.'),{status:response.status,code:data.code});
  return data;
 }
 async function saveTitle(id,button) {
@@ -2718,6 +2727,10 @@ const actions = {
   'stream-title':id=>openStream('title',id),'stream-event':id=>openStream('event',id),
   'confirm-quote':(_,button)=>payMembership(activeQuote,button),
   'pay-installment':(id,button)=>payMembership({id},button),
+  'restart-checkout':id=>{
+    const quote=state.memberships.find(member=>member.id===id)?.newCheckout;
+    if(quote)void checkout(quote.plan,quote.split,quote.term);
+  },
   example:value=>{ document.querySelector('#clue').value=value; document.querySelector('#detect-form').requestSubmit(); },
   'hero-dismiss':overlay=>{
     if(!heroPlayback.playing)return;

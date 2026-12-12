@@ -1,4 +1,4 @@
-const cacheName='moviedetect-shell-v83';
+const cacheName='moviedetect-shell-v84';
 const assets=[
   '/','/offline.html','/startup.js','/app.js','/style.css','/info.js','/install-prompt.js','/media.js',
   '/media-index.json','/viewer-sync.js','/icon.svg','/icon.svg?v=71','/icon-192.png?v=71','/icon-512.png?v=71','/manifest.webmanifest'
@@ -40,6 +40,7 @@ self.addEventListener('fetch',event=>{
   const {request}=event;
   const url=new URL(request.url);
   if(url.pathname==='/admin'||url.pathname.startsWith('/admin/'))return;
+  if(url.pathname.startsWith('/__/auth/')||url.pathname==='/__/firebase/init.json')return;
   if(request.method!=='GET'||url.origin!==self.location.origin||request.headers.has('Range'))return;
   if(request.mode==='navigate'){
     event.respondWith(fetch(request).catch(async()=>{

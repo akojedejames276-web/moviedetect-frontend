@@ -10,9 +10,18 @@ let app;
 let auth;
 let analytics;
 const catalogPaths=new Set(['/','/detect','/watch','/movies','/tv-shows','/genres','/live','/sports','/pricing']);
+function appInstance(config){
+  if(!app){
+    const {emulatorUrl,...sdkConfig}=config;
+    if(!emulatorUrl&&sdkConfig.projectId==='moviedetectai'&&location.origin==='https://moviedetectai.com.ng')
+      sdkConfig.authDomain=location.hostname;
+    app=initializeApp(sdkConfig);
+  }
+  return app;
+}
 export async function recordFirebasePage(config,path){
   if(config.emulatorUrl||!config.measurementId||!catalogPaths.has(path))return;
-  analytics??=isSupported().then(supported=>supported&&initializeAnalytics(app??=initializeApp(config),{
+  analytics??=isSupported().then(supported=>supported&&initializeAnalytics(appInstance(config),{
     config:{send_page_view:false,page_location:location.origin+path}
   })).catch(()=>null);
   const instance=await analytics;
@@ -20,8 +29,8 @@ export async function recordFirebasePage(config,path){
 }
 function authInstance(config){
   if(!auth){
-    const {emulatorUrl,...sdkConfig}=config;
-    auth=initializeAuth(app??=initializeApp(sdkConfig),{
+    const {emulatorUrl}=config;
+    auth=initializeAuth(appInstance(config),{
       persistence:inMemoryPersistence,popupRedirectResolver:browserPopupRedirectResolver
     });
     if(emulatorUrl&&['localhost','127.0.0.1'].includes(location.hostname))connectAuthEmulator(auth,emulatorUrl);

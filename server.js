@@ -14,6 +14,11 @@ const pages = ['/', '/detect','/watch','/search','/live','/library','/plans','/m
 const viewerPages=new Set(['/profile','/library','/watchlist']);
 const adminPages=new Set(['/admin','/admin/','/admin/index.html']);
 const backend=new URL(process.env.BACKEND_URL||'http://127.0.0.1:4100');
+const firebaseHosting=new URL('https://moviedetectai.firebaseapp.com');
+const firebaseAuthHelpers=new Set([
+  '/__/auth/handler','/__/auth/handler.js','/__/auth/iframe','/__/auth/iframe.js',
+  '/__/auth/experiments.js','/__/auth/links','/__/auth/links.js','/__/firebase/init.json'
+]);
 const publicOrigin=new URL(process.env.PUBLIC_ORIGIN||process.env.RENDER_EXTERNAL_URL||'http://localhost:3000');
 const adsClient=process.env.MOVIEDETECT_ADSENSE_CLIENT||'';
 const adsSlot=process.env.MOVIEDETECT_ADSENSE_SLOT||'';
@@ -95,6 +100,37 @@ async function proxy(req,res,url){
     else if(!res.destroyed)res.destroy();
   }
 }
+async function proxyFirebaseAuth(req,res,url){
+  if(!['GET','HEAD','POST'].includes(req.method))return json(res,405,{error:'Method not allowed.'});
+  const target=new URL(url.pathname+url.search,firebaseHosting);
+  const headers=new Headers();
+  for(const key of ['accept','content-type','origin','referer']){
+    if(typeof req.headers[key]==='string')headers.set(key,req.headers[key]);
+  }
+  try{
+    const options={method:req.method,headers,redirect:'manual',signal:AbortSignal.timeout(15000)};
+    if(req.method==='POST')Object.assign(options,{body:req,duplex:'half'});
+    const response=await fetch(target,options);
+    const outgoing={'Cache-Control':'no-store'};
+    for(const key of ['content-type','content-security-policy','x-content-type-options','x-frame-options']){
+      const value=response.headers.get(key);
+      if(value)outgoing[key]=value;
+    }
+    const redirect=response.headers.get('location');
+    if(redirect){
+      const destination=new URL(redirect,target);
+      if(destination.protocol!=='https:'||destination.username||destination.password)throw new Error('Invalid Firebase redirect');
+      outgoing.Location=destination.origin===firebaseHosting.origin&&firebaseAuthHelpers.has(destination.pathname)?
+        destination.pathname+destination.search+destination.hash:destination.href;
+    }
+    res.writeHead(response.status,outgoing);
+    if(!response.body||req.method==='HEAD')return res.end();
+    await pipeline(Readable.fromWeb(response.body),res);
+  }catch{
+    if(!res.headersSent&&!res.destroyed)json(res,502,{error:'The sign-in helper is temporarily unavailable.'});
+    else if(!res.destroyed)res.destroy();
+  }
+}
 createServer(async(req,res)=>{
   try{
     const url=new URL(req.url,'http://localhost');
@@ -113,6 +149,7 @@ createServer(async(req,res)=>{
       res.setHeader('Cache-Control','no-store');
     }
     if(path.startsWith('/api/'))return await proxy(req,res,url);
+    if(firebaseAuthHelpers.has(path))return await proxyFirebaseAuth(req,res,url);
     if (!['GET','HEAD'].includes(req.method)) return json(res,404,{error:'Not found'});
     const adminPage=adminPages.has(path.toLowerCase());
     if(adminPage||viewerPages.has(path)){
