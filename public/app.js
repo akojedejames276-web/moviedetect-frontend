@@ -19,7 +19,7 @@ const [{titles,prices,plans,subscriptionPrices={},playable=[]}, capabilities, li
   getJson('/api/catalog'),
   getJson('/api/app/capabilities').catch(()=>({})),
   getJson('/api/events/live').catch(()=>({results:[]})),
-  ['/', '/watchlist','/library','/watch'].includes(location.pathname)?getJson('/api/home-feed').catch(()=>null):null
+  ['/','/movies','/tv-shows','/watchlist','/library','/watch'].includes(location.pathname)?getJson('/api/home-feed').catch(()=>null):null
 ]);
 const routeNames = ['Home','Movies','TV Shows','Watchlist','Live'];
 const routes = ['/','/movies','/tv-shows','/watchlist','/sports'];
@@ -86,6 +86,7 @@ const icons = {
   mute:'<path d="M4 9h4l4-4v14l-4-4H4zM16 9l5 6m0-6-5 6"/>',
   expand:'<path d="M9 4H4v5m11-5h5v5m0 6v5h-5M4 15v5h5"/>',
   minimize:'<path d="M4 9h5V4m6 0v5h5m0 6h-5v5m-6 0v-5H4"/>',
+  up:'<path d="M12 20V4m-6 6 6-6 6 6"/>',
   left:'<path d="m15 5-7 7 7 7"/>',
   right:'<path d="m9 5 7 7-7 7"/>',
   share:'<path d="M12 15V3m-4 4 4-4 4 4M5 12v8h14v-8"/>',
@@ -528,7 +529,7 @@ function expandHero() {
   modal.querySelector('.close')?.remove();
   modal.querySelector('[data-action="close"]').focus();
 }
-function poster(title) { return title.posterUrl||artwork(title.poster || title.id); }
+function poster(title) { return title.posterUrl||artwork(title.poster||'catalog-placeholder'); }
 function cards(items,{featured=false,upcoming=false,editorial=false}={}) {
   return '<div class="poster-grid">'+items.map(title=>{
     const saved=state.user?.saved.includes(title.id);
@@ -555,7 +556,7 @@ function previewAttributes(id,title,lookupId){
 }
 function posterCard(title,art,open,controls,date=title.year,featured=false){
   return '<article class="rail-card"'+(title.id?' data-title="'+escape(title.id)+'"':'')+(featured?' data-featured':'')+previewAttributes(title.trailer,title.title,title.lookupPreviewId)+
-    '><img src="'+escape(art)+'" alt="" loading="lazy"><div class="card-video"></div>'+open+
+    '><img data-poster-image src="'+escape(art)+'" alt="" loading="lazy"><div class="card-video"></div>'+open+
     '<span class="preview-state" aria-hidden="true"></span><div class="card-caption"><strong>'+escape(title.title)+'</strong><div><span>'+escape(date)+'</span>'+
     (title.rating?'<span class="card-rating"><b aria-hidden="true">★</b> '+escape(title.rating)+'</span>':'')+'</div></div>'+controls+'</article>';
 }
@@ -754,7 +755,7 @@ function railButtons(){
 }
 function shelf(label,items,path='/movies',options={}) {
   const buttons=items.length>1?railButtons():'';
-  return '<section class="section home-shelf"'+(options.id?' id="'+options.id+'"':'')+'><div class="section-head"><h2>'+label+'</h2><div class="shelf-actions">'+(path?'<a href="'+path+'" data-nav>'+t('View all')+' '+icon('arrow')+'</a>':'')+buttons+'</div></div>'+(items.length?cards(items,{featured:true,upcoming:options.upcoming}):'<p class="empty">No upcoming releases are scheduled for this market.</p>')+'</section>';
+  return '<section class="section home-shelf"'+(options.id?' id="'+options.id+'"':'')+'><div class="section-head"><h2>'+label+'</h2><div class="shelf-actions">'+(path?'<a href="'+path+'" data-nav>'+t('View all')+' '+icon('arrow')+'</a>':'')+buttons+'</div></div>'+(items.length?cards(items,{featured:true,upcoming:options.upcoming}):'<p class="empty">No titles are currently listed for this section.</p>')+'</section>';
 }
 function moveRail(button,direction) {
   const rail=button.closest('.home-shelf').querySelector('.poster-grid');
@@ -766,7 +767,7 @@ const newestShows=[...shows].sort((a,b)=>(b.premiere || b.year+'-01-01').localeC
 const trendingMovies=['blade','dune','matrix','maverick','avatar','oppenheimer','barbie','everything','interstellar','dune-two'].map(titleById).filter(Boolean);
 const trendingShows=['alien-earth','knight-seven','severance','pitt','fallout','lastofus','wednesday','dragon'].map(titleById).filter(Boolean);
 const recommendedShows=['andor','shogun','arcane','dark','bear','penguin','silo','paradise'].map(titleById).filter(Boolean);
-const releaseDate=title=>title.releaseDates?.[state.country]||title.releaseDate||title.nextEpisode||'';
+const releaseDate=title=>title.releaseDates?.[state.country]||title.releaseDate||title.premiere||title.nextEpisode||'';
 const releaseDateLabel=date=>date?new Intl.DateTimeFormat(state.language,{dateStyle:'medium',timeZone:'UTC'}).format(new Date(date+'T00:00:00Z')):'Date pending';
 const releaseKinds={release:'Release date',provider:'Legal provider availability',playback:'MovieDetect playback'};
 function upcomingMovies(){
@@ -797,47 +798,29 @@ function loadUpcomingEpisodes(){
     scheduledShows=data.shows;
     indexHomeFeed({schedule:scheduledShows});
     if(section.contains(inlinePreview?.card))endPreview();
-    section.outerHTML=shelf('Upcoming Episodes',upcomingShows(),'/tv-shows',{upcoming:true,id:'upcoming-shows'});
+    section.outerHTML=shelf('Upcoming Episodes',upcomingShows(),'/tv-shows?shelf=upcomingEpisodes',{upcoming:true,id:'upcoming-shows'});
   });
 }
 function home() {
-  const rows=homeFeedData||{};
-  const movieRows=[
-    ['Trending Now',rows.trending,'Worldwide weekly trends · TMDB'],
-    ['New Releases',rows.newReleases,'Released in the last three months'],
-    ['Popular',rows.popular,'Worldwide audience vote count · TMDB'],
-    ['Top Rated',rows.top,'Worldwide audience ratings · at least 500 votes'],
-    ['Action & Sci-fi',rows.action,'Audience ratings and vote count'],
-    ['Animation',rows.animation,'Audience ratings and vote count'],
-    ['Drama',rows.drama,'Audience ratings and vote count'],
-    ['Comedy',rows.comedy,'Audience ratings and vote count'],
-    ['Mystery & Thrillers',rows.mystery,'Audience ratings and vote count']
-  ];
-  const fillSeries=(primary,local)=>[...new Map([...(primary||[]),...local].map(title=>[title.title.toLowerCase()+':'+title.year,title])).values()].slice(0,14);
-  const seriesRows=[
-    ['Trending TV Shows',fillSeries(rows.trendingShows,trendingShows)],
-    ['New TV Releases',fillSeries(rows.newShows,newestShows.slice(0,8))],
-    ['Recommended Shows',fillSeries(rows.recommendedShows,recommendedShows)],
-    ['Sci-Fi & Fantasy Series',fillSeries(rows.sciFiShows,shows.filter(title=>[title.genre,...(title.genres||[])].some(genre=>['Sci-fi','Fantasy'].includes(genre))))],
-    ['Upcoming Episodes',upcomingShows(),{upcoming:true,id:'upcoming-shows'}]
-  ];
-  return hero()+continueWatching()+
-    '<div class="home-movie-rows">'+movieRows.map(([label,items,note])=>homeMovieShelf(label,items,note)).join('')+'</div>'+freeMovieSection()+
-    comingSoonShelf(rows.upcoming||[])+
-    freeMovieSection(false,'youtube',true)+homeFeatures()+
-    '<div class="home-series-rows">'+seriesRows.map(([label,items,options])=>shelf(label,items,'/tv-shows',options)).join('')+'</div>'+
-    homeEvents();
+  return hero()+continueWatching()+catalogShelves('movie')+freeMovieSection()+
+    catalogShelves('tv')+homeFeatures()+homeEvents();
 }
-function homeMovieShelf(label,items,note){
-  return '<section class="section home-shelf"><div class="section-head"><div><h2>'+escape(label)+'</h2><p class="subtle">'+escape(note)+'</p></div>'+
-    (items?.length>1?railButtons():'')+'</div>'+
-    (items?.length?cards(items,{featured:true}):'<p class="empty">No titles available for this row yet.</p>')+'</section>';
-}
-function comingSoonShelf(items){
-  return '<section class="section home-shelf coming-soon-editorial" id="coming-soon"><div class="section-head"><div><h2>Coming Soon</h2>'+
-    '<p class="subtle">Scheduled in the next three months</p></div>'+(items.length>1?railButtons():'')+'</div>'+
-    (items.length?cards(items,{featured:true,upcoming:true,editorial:true}):
-      '<p class="empty">No upcoming releases are currently listed.</p>')+'</section>';
+const movieShelves={
+  trending:'Trending Now',newReleases:'New Releases',upcoming:'Coming Soon',popular:'Popular',top:'Top Rated',
+  action:'Action & Sci-fi',animation:'Animation',drama:'Drama',comedy:'Comedy',mystery:'Mystery & Thrillers',
+  boxOffice:'Box Office Hits',nollywood:'Nollywood',ghana:'Ghanaian Cinema',southAfrica:'South African Cinema',bollywood:'Bollywood',hollywood:'Hollywood'
+};
+const tvShelves={
+  trendingShows:'Trending TV Shows',newShows:'New TV Releases',upcomingShows:'Upcoming TV Shows',
+  onAirShows:'Currently Airing',recommendedShows:'Top Rated TV Shows',sciFiShows:'Sci-Fi & Fantasy Series'
+};
+function catalogShelves(kind){
+  const tv=kind==='tv';
+  const path=tv?'/tv-shows':'/movies';
+  return Object.entries(tv?tvShelves:movieShelves).map(([key,label])=>
+    shelf(label,homeFeedData?.[key]||[],path+'?shelf='+key,{upcoming:['upcoming','upcomingShows'].includes(key)})).join('')+
+    (tv?shelf('Upcoming Episodes',upcomingShows(),'/tv-shows?shelf=upcomingEpisodes',{upcoming:true,id:'upcoming-shows'})+
+      '<section class="section"><div class="section-head"><h2>Live Events</h2><a href="/sports" data-nav>View all '+icon('arrow')+'</a></div></section>':'');
 }
 function homeFeatures() {
   const features=[
@@ -901,37 +884,27 @@ function homeEvents(){
       '<a href="/sports?status=Upcoming&amp;category='+category+'" data-nav><span aria-hidden="true">'+icon(glyph)+'</span>'+category+'</a>').join('')+'</div></div>'+highlightsSection()+'</section>';
 }
 const freeMoviesByRegion=new Map();
-function freeMovieSection(full=false,source=null,trending=false){
-  const youtube=source==='youtube';
+function freeMovieSection(full=false){
   const label=full?'h1':'h2';
-  const market=new Intl.DisplayNames(state.language,{type:'region'}).of(state.country)||state.country;
-  const scope=youtube?'youtube':'in-app';
-  const nav=youtube?'<a data-nav href="/watch?free=1">All free movies</a>':
-    '<a data-nav href="/watch?free=1&amp;source=youtube">Free on YouTube</a>';
-  return '<section class="section free-movies'+(full?'':' home-shelf')+'"><div class="section-head"><div><'+label+'>'+
-    (youtube?(trending?'Popular Free Movies on YouTube':'Free Movies on YouTube'):'Watch Free')+'</'+label+'><p>'+escape(market)+'</p></div>'+
-    '<div class="shelf-actions">'+nav+
-    (full?'<button type="button" class="button outline" data-action="settings">Change viewing region</button>':
-      '<a data-nav href="/watch?free=1">View all '+icon('arrow')+'</a>')+'</div></div>'+
-    '<div data-free-movies="'+(full?'grid':'shelf')+'" data-free-scope="'+scope+'"><p role="status">'+loadingStatus('Checking free viewing options…')+'</p></div></section>';
+  return '<section class="section free-movies'+(full?'':' home-shelf')+'"><div class="section-head"><'+label+'>Watch Free</'+label+'>'+
+    (full?'':'<a data-nav href="/watch?free=1">View all '+icon('arrow')+'</a>')+'</div>'+
+    '<div data-free-movies="'+(full?'grid':'shelf')+'" data-free-scope="in-app"><p role="status">'+loadingStatus('Checking free viewing options…')+'</p></div></section>';
 }
 let pendingPlayback=null;
 function requirePlaybackAccount(resume){
   if(state.user)return true;
   pendingPlayback={path:location.pathname+location.search,resume};
-  show('<h2>Watch free with a MovieDetect account</h2><p>Create a free account or sign in to start watching.</p>'+
+  show('<h2>Sign in to watch on MovieDetectAI</h2><p>Create a free account or sign in to start watching.</p>'+
     '<div class="detail-actions"><a class="button" href="/signup?redirect=watch" data-nav>Create account</a>'+
     '<a class="button outline" href="/signin?redirect=watch" data-nav>Sign in</a></div>');
   return false;
 }
 function freeMovieCard(item){
   const known=titleById(item.id);
-  const art=item.poster||(known?poster(known):artwork('catalog-placeholder'));
-  const action=' data-action="stream-title" data-value="'+escape(item.id)+'" aria-label="'+escape('Watch '+item.title)+'"';
   const entry={...item,trailer:known?.trailer,lookupPreviewId:item.id};
-  return posterCard(entry,art,'<button type="button" class="card-open"'+action+'></button>',
-    '<div class="card-controls youtube-card-controls"><button type="button" class="card-play"'+action+'>'+
-    icon('play')+'<span>Watch Now</span></button></div>');
+  return posterCard(entry,item.poster||(known?poster(known):artwork('catalog-placeholder')),
+    '<button type="button" class="card-open" data-action="title" data-value="'+escape(item.id)+'" aria-label="'+escape('Details for '+item.title)+'"></button>',
+    '<div class="card-controls">'+previewControls(entry.trailer,item.id)+'</div>');
 }
 function freeMoviesPage(country,page=1,scope='all'){
   const key=country+':'+scope+':'+page;
@@ -943,12 +916,6 @@ function freeMoviesPage(country,page=1,scope='all'){
     freeMoviesByRegion.set(key,request);
   }
   return freeMoviesByRegion.get(key);
-}
-function nextFreeMovies(page){
-  return page?'<button type="button" class="button outline" data-action="more-free-movies" data-value="'+page+'">Load more movies</button>':'';
-}
-function listedFreeMovies(data,scope){
-  return scope==='trial'||scope==='youtube'?data.movies:data.movies.filter(item=>scope==='in-app'?item.kind==='in-app':item.kind==='external');
 }
 const regionalTrendingRequests=new Map();
 function loadRegionalTrending(){
@@ -981,20 +948,11 @@ function loadFreeMovies(){
 const filmIndustries={Hollywood:'US',Nollywood:'NG',Bollywood:'IN',Lollywood:'PK',
   'Korean cinema':'KR','Japanese cinema':'JP','French cinema':'FR','British cinema':'GB',
   'Chinese cinema':'CN','German cinema':'DE','Italian cinema':'IT','Mexican cinema':'MX',
-  'Canadian cinema':'CA','South African cinema':'ZA','Turkish cinema':'TR'};
+  'Canadian cinema':'CA','Ghanaian cinema':'GH','South African cinema':'ZA','Turkish cinema':'TR'};
 const catalogPageSize=24;
 function catalogLimit(params){
   const page=Number(params.get('page'));
   return catalogPageSize*(Number.isSafeInteger(page)&&page>0?Math.min(page,500):1);
-}
-function moreCatalog(params,count){
-  const limit=catalogLimit(params);
-  if(count<=limit)return '';
-  return '<button type="button" class="button outline" data-action="more-catalog">Load more</button>';
-}
-function catalogSort(params){
-  return '<select name="sort" aria-label="Sort results"><option value="">Newest first</option><option value="az" '+
-    (params.get('sort')==='az'?'selected':'')+'>A–Z</option></select>';
 }
 const discoveryKeys=['nowPlaying','runtimeMin','originalLanguage','offer','provider'];
 const discoveryOffers={flatrate:'Subscription',free:'Free',ads:'With ads',rent:'Rent',buy:'Buy'};
@@ -1010,15 +968,13 @@ function discoveryControls(kind,params){
     .map(code=>[code,languages.of(code)]).sort((a,b)=>a[1].localeCompare(b[1],state.language));
   const provider=params.get('provider')||'';
   return '<details class="catalog-discovery"'+(advancedDiscovery(params)?' open':'')+'><summary>More discovery filters</summary>'+
-    '<form class="catalog-selects" data-discovery-form data-kind="'+kind+'">'+
+    '<div class="catalog-selects">'+
     (kind==='movie'?'<label>Release<select name="nowPlaying">'+filterOptions([['','Any release'],['1','In theaters in '+market]],params.get('nowPlaying'))+'</select></label>':'')+
     '<label>Original language<select name="originalLanguage">'+filterOptions([['','Any language'],...originalLanguages],params.get('originalLanguage'))+'</select></label>'+
     '<label>Minimum runtime<select name="runtimeMin">'+filterOptions([['','Any runtime'],['30','30 min'],['60','60 min'],['90','90 min'],['120','120 min']],params.get('runtimeMin'))+'</select></label>'+
     '<label>Availability in '+escape(market)+'<select name="offer">'+filterOptions([['','Any offer'],...Object.entries(discoveryOffers)],params.get('offer'))+'</select></label>'+
     '<label>Provider<select name="provider" data-catalog-providers>'+filterOptions([['','Any provider'],...(provider?[[provider,'Selected provider']]:[])],provider)+'</select></label>'+
-    '<label>Sort<select name="sort">'+filterOptions([['','Newest first'],['az','A–Z'],...Object.entries(discoveryOrders)],params.get('sort'))+'</select></label>'+
-    '<button type="submit" class="button outline">Browse results</button></form>'+
-    '<p class="form-status" data-provider-status role="status"></p>\n<small>Availability data by JustWatch via TMDB.</small></details>';
+    '</div><p class="form-status" data-provider-status role="status"></p></details>';
 }
 async function loadCatalogProviders(){
   const select=main.querySelector('[data-catalog-providers]');
@@ -1041,134 +997,57 @@ async function loadCatalogProviders(){
   }catch{if(select.isConnected)status.textContent='Provider filters are temporarily unavailable.';}
 }
 function loadFreeMovieSection(section){
-  const scope=section.dataset.freeScope;
-  const request=scope==='youtube'?
-    Promise.all([freeMoviesPage(state.country,1,'youtube'),freeMoviesPage(state.country,1,'in-app')]).then(([youtube,all])=>({
-      movies:[...youtube.movies,...all.movies.filter(item=>item.provider!=='YouTube')]
-    })):freeMoviesPage(state.country,1,scope);
-  return request.then(data=>{
+  return freeMoviesPage(state.country,1,'in-app').then(({movies})=>{
     if(!section.isConnected)return;
-    const items=listedFreeMovies(data,scope);
-    const shelf=section.dataset.freeMovies==='shelf';
-    const genreOf=item=>item.genre||titleById(item.id)?.genre||'';
-    const countriesOf=item=>item.productionCountries||titleById(item.id)?.productionCountries||[];
-    const genres=[...new Set(items.map(genreOf).filter(Boolean))].sort();
-    const years=[...new Set([2020,...items.map(item=>item.year).filter(Number.isInteger)])].sort((a,b)=>b-a);
-    const platforms=[...new Set(['YouTube','Internet Archive','Wikimedia Commons','Netflix','Prime Video',...items.flatMap(item=>item.providers||[item.provider]).filter(Boolean)])];
-    const filters=items.length?'<div class="free-movie-filters">'+
-      '<input type="search" aria-label="Search free movies" placeholder="Search free movies">'+
-      '<select aria-label="Free movie platform"><option value="">All platforms</option>'+platforms.map(platform=>'<option'+
-        (scope==='youtube'&&platform==='YouTube'?' selected':'')+'>'+escape(platform)+'</option>').join('')+'</select>'+
-      '<select aria-label="Free movie year"><option value="">All years</option>'+years.map(year=>'<option>'+year+'</option>').join('')+'</select>'+
-      '<select aria-label="Free movie genre"><option value="">All genres</option>'+genres.map(genre=>'<option>'+escape(genre)+'</option>').join('')+'</select>'+
-      '<select aria-label="Free movie production"><option value="">All film industries</option>'+
-      Object.keys(filmIndustries).map(name=>'<option>'+name+'</option>').join('')+'</select></div>':'';
-    if(shelf&&items.length>1)section.previousElementSibling.insertAdjacentHTML('beforeend',railButtons());
-    section.innerHTML=filters+'<div class="poster-grid free-movie-grid"></div><p class="empty" hidden>No free films match these filters in this region.</p>';
-    const grid=section.querySelector('.free-movie-grid');
-    const empty=section.querySelector('.empty');
-    const renderCards=()=>{
-      const genre=section.querySelector('[aria-label="Free movie genre"]')?.value;
-      const industry=section.querySelector('[aria-label="Free movie production"]')?.value;
-      const platform=section.querySelector('[aria-label="Free movie platform"]')?.value;
-      const year=Number(section.querySelector('[aria-label="Free movie year"]')?.value||0);
-      const query=section.querySelector('[aria-label="Search free movies"]')?.value.trim().toLowerCase();
-      const selected=items.filter(item=>(!genre||genreOf(item)===genre)&&(!industry||countriesOf(item).includes(filmIndustries[industry]))&&
-        (!platform||(item.providers||[item.provider]).includes(platform))&&(!year||item.year===year)&&(!query||item.title.toLowerCase().includes(query)));
-      if(grid.contains(inlinePreview?.card))endPreview();
-      grid.innerHTML=selected.map(freeMovieCard).join('');
-      grid.scrollLeft=0;
-      empty.hidden=Boolean(selected.length);
-      if(!selected.length)empty.textContent=platform?'No verified free in-app movies match your filters on '+platform+'.':'No free films match these filters in this region.';
-    };
-    section.querySelector('.free-movie-filters')?.addEventListener('change',renderCards);
-    section.querySelector('[aria-label="Search free movies"]')?.addEventListener('input',renderCards);
-    renderCards();
+    if(section.dataset.freeMovies==='shelf'&&movies.length>1)section.previousElementSibling.insertAdjacentHTML('beforeend',railButtons());
+    section.innerHTML=movies.length?'<div class="poster-grid">'+movies.map(freeMovieCard).join('')+'</div>':
+      '<p class="empty">No full films are currently available in this section.</p>';
   }).catch(()=>{
     if(section.isConnected)section.innerHTML='<p class="empty">Free viewing options are temporarily unavailable.</p>';
   });
 }
-async function loadMoreFreeMovies(page,button){
-  button.disabled=true;
-  const section=button.closest('[data-free-movies]');
-  try{
-    const data=await freeMoviesPage(state.country,page,section.dataset.freeScope);
-    if(!section.isConnected)return;
-    const items=listedFreeMovies(data,section.dataset.freeScope);
-    section.querySelector('.free-movie-grid').insertAdjacentHTML('beforeend',items.map(freeMovieCard).join(''));
-    button.parentElement.innerHTML=nextFreeMovies(data.nextPage);
-    announce(items.length?items.length+' more free movies loaded.':'No verified free links on this page.');
-  }catch(error){announce(error.message,true);}
-  finally{button.disabled=false;}
-}
 function watch(kind='all') {
-  const items=kind==='tv'?shows:kind==='movie'?movies:titles;
-  const filters=['All',...[...new Set(items.flatMap(title=>title.genres||[title.genre]))].sort(),...(kind==='tv'?[]:['Playable sample'])];
-  const active=filters.includes(state.filter)?state.filter:'All';
   const params=new URLSearchParams(location.search);
-  const year=params.get('year')||'';
-  const query=params.get('q')||'';
-  const rating=params.get('rating')||'';
-  const genre=params.get('genre');
-  const production=params.get('country')||'';
-  const industry=params.get('industry')||'';
-  const alphabetical=params.get('sort')==='az';
-  const limit=catalogLimit(params);
-  const free=params.get('free')==='1';
-  if(free&&kind==='all')return freeMovieSection(true,params.get('source'));
-  const upcomingOnly=params.get('upcoming')==='1';
-  const advanced=capabilities.tmdbCatalog&&kind!=='all'&&!query&&!free&&!upcomingOnly&&advancedDiscovery(params);
-  const countryNames=new Intl.DisplayNames(state.language,{type:'region'});
-  const countryOptions=[...new Set(items.flatMap(title=>title.productionCountries||[]))]
-    .sort((a,b)=>countryNames.of(a).localeCompare(countryNames.of(b),state.language));
-  const selected=items.filter(title=>(!upcomingOnly||releaseDate(title)>=new Date().toISOString().slice(0,10))&&(active==='All'||title.genre===active||title.genres?.includes(active)||(title.sample&&active==='Playable sample')) &&
-    (!genre||title.genre===genre||title.genres?.includes(genre)) && (!year||title.year===Number(year)) && (!rating||(title.rating||0)>=Number(rating)) &&
-    (!production||title.productionCountries?.includes(production))&&(!industry||title.productionCountries?.includes(filmIndustries[industry]))&&(!free||title.sample||title.freeProvider?.market===state.country) && (!query||[title.title,title.description,title.genre,title.cast,title.clues,...(title.productionCountries||[]).flatMap(code=>[code,countryNames.of(code)])].join(' ').toLowerCase().includes(query.toLowerCase()))).sort((a,b)=>{
-      const byName=a.title.localeCompare(b.title,state.language);
-      return alphabetical?byName:b.year-a.year||byName;
-    });
-  const options=(values,current)=>values.map(value=>'<option '+(value===current?'selected':'')+'>'+value+'</option>').join('');
-  const browseShelves=active==='All' && !genre && !query && !year && !rating && !production && !industry && !alphabetical && !free && !upcomingOnly&&!advanced;
-  const catalogContent=kind==='tv' && browseShelves
-    ? shelf('Trending TV Shows',trendingShows,'/tv-shows',{id:'trending-shows'})+
-      shelf('New Releases',newestShows.slice(0,9),'/tv-shows',{id:'new-shows'})+
-      shelf('Recommended Shows',recommendedShows,'/tv-shows',{id:'recommended-shows'})+
-      shelf('Upcoming Episodes',upcomingShows(),'/tv-shows',{upcoming:true,id:'upcoming-shows'})+
-      '<section class="section"><h2>All TV Shows</h2>'+cards(selected.slice(0,limit))+moreCatalog(params,selected.length)+'</section>'
-    : kind==='movie' && browseShelves
-    ? shelf('Trending Now',trendingMovies,'/movies',{id:'regional-trending'})+
-      shelf('New Releases',newMovies())+
-      shelf('Coming Soon',upcomingMovies(),'/movies?upcoming=1',{upcoming:true,id:'coming-soon'})+
-      shelf('Top Rated',sortedMovies.slice(0,9))+
-      '<section class="section"><h2>All Movies</h2>'+cards(selected.slice(0,limit))+moreCatalog(params,selected.length)+'</section>'
-    : '<section class="section catalog-results">'+(selected.length?cards(selected.slice(0,limit),{upcoming:upcomingOnly})+moreCatalog(params,selected.length):'<p class="empty">No titles match these filters. Try another search.</p>')+'</section>';
-  const extended=kind!=='all'&&!free&&!upcomingOnly&&
-    (!production||!industry||production===filmIndustries[industry]);
-  const remote=extended?'<section class="section extended-catalog" data-kind="'+kind+'" data-country="'+
-    escape(production||filmIndustries[industry]||'')+'"'+(advanced||query?' data-auto-discover':'')+'><h2>'+(advanced?'Discovery results':'More titles from TMDB')+'</h2><div data-extended-results></div>'+
-    '<button type="button" class="button outline" data-action="extended-catalog" data-page="1">Search more titles</button>'+
-    '<p class="form-status" role="status"></p></section>':'';
-  const heading=advanced&&params.get('nowPlaying')==='1'?'Now Playing':upcomingOnly?'Coming Soon':free?'Watch Free':kind==='tv'?'TV Shows':kind==='movie'?'Discover Movies':t('Explore the catalog');
-  const intro=kind==='tv'?'Find series by title, story clues, mood, and watch interest.':'Search movie titles and clues, then open trailers and available watch options.';
-  const featured=kind!=='all'?hero(heading):'';
-  return featured+(kind==='movie'&&browseShelves?freeMovieSection():'')+'<section class="catalog-hero '+(kind==='tv'?'catalog-tv':'')+'"><div class="page-heading reference-intro">'+
-    (featured?'':'<h1>'+heading+'</h1>')+'<p>'+intro+'</p>'+
-    (kind==='movie'?'<p class="catalog-spotlight">Trending now: <button type="button" class="plain" data-action="title" data-value="blade">Blade Runner 2049</button></p>':'')+'</div><div class="section catalog-controls">'+
-    '<form id="catalog-search" class="catalog-search"><div class="catalog-query"><input name="q" type="search" aria-label="Search catalog" placeholder="'+(kind==='tv'?'Filter loaded TV shows…':'Describe a scene, title, actor, or mood…')+'" value="'+escape(query)+'"><button class="button">'+icon('search')+' Search</button></div>'+
-    '<div class="catalog-selects"><select name="genre" aria-label="Genre"><option value="">All Genres</option>'+options(filters.filter(value=>value!=='All' && value!=='Playable sample'),genre || (active==='All'?'':active))+'</select>'+
-    '<select name="year" aria-label="Year"><option value="">All Years</option>'+options([...new Set(items.map(title=>String(title.year)))].sort().reverse(),year)+'</select>'+
-    '<select name="rating" aria-label="Minimum rating"><option value="">All Ratings</option>'+options(['1','2','3','4','5','6','7','8','9','10'],rating)+'</select>'+
-    '<select name="country" aria-label="Production country"><option value="">All Countries</option>'+countryOptions.map(code=>'<option value="'+code+'" '+(production===code?'selected':'')+'>'+escape(countryNames.of(code))+'</option>').join('')+'</select>'+
-    '<select name="industry" aria-label="Film industry"><option value="">All Film Industries</option>'+
-    options(Object.keys(filmIndustries).filter(name=>countryOptions.includes(filmIndustries[name])).sort((a,b)=>a.localeCompare(b)),industry)+
-    '</select>'+(advanced?'':catalogSort(params))+
-    '<button type="submit" class="button outline">Apply filters</button></div></form>'+
-    (capabilities.tmdbCatalog?'<div class="catalog-shortcuts"><a class="inline-link" href="/search" data-nav>Search movies, TV and people</a>'+
-      (kind==='movie'?'<a class="inline-link" href="/movies?nowPlaying=1&amp;sort=popular" data-nav>Now Playing</a>':'')+'</div>':'')+
-    (capabilities.tmdbCatalog&&kind!=='all'&&!free?discoveryControls(kind,params):'')+
-    (kind==='all'?'<div class="tabs"><button data-action="filter" data-value="Playable sample" aria-pressed="'+(active==='Playable sample')+'">Playable sample</button></div>':'')+
-    (query||genre||year||rating||production||industry||alphabetical||free||upcomingOnly||advanced?'<a class="inline-link clear-catalog" data-nav href="'+route()+'">Clear search and filters</a>':'')+
-    '</div></section>'+(advanced&&extended?'':catalogContent)+remote+(state.user&&browseShelves&&optionalCookiesAllowed()?recommendationSection(kind):'');
+  if(params.get('free')==='1')return freeMovieSection(true);
+  if(kind==='all')kind='movie';
+  const tv=kind==='tv';
+  const shelves=tv?tvShelves:movieShelves;
+  const selectedShelf=params.get('shelf')||(params.get('upcoming')==='1'?'upcoming':'');
+  if(selectedShelf==='upcomingEpisodes'&&tv){
+    return '<section class="section"><h1>Upcoming Episodes</h1><div class="home-shelf" id="upcoming-shows">'+
+      cards(upcomingShows(),{upcoming:true})+'</div></section>';
+  }
+  const browsing=!selectedShelf&&![...params.keys()].some(key=>key!=='page');
+  const heading=Object.hasOwn(shelves,selectedShelf)?shelves[selectedShelf]:params.get('nowPlaying')==='1'?'Now Playing':tv?'TV Shows':'Movies';
+  const market=new Intl.DisplayNames(state.language,{type:'region',fallback:'none'});
+  const codes=Array.from({length:676},(_,i)=>String.fromCharCode(65+Math.floor(i/26),65+i%26));
+  const countries=codes.flatMap(code=>{const name=market.of(code);return name?[[code,name]]:[];})
+    .sort((a,b)=>a[1].localeCompare(b[1],state.language));
+  const genres=['Action','Adventure','Animation','Comedy','Crime','Documentary','Drama','Family','Fantasy','History','Horror','Music','Mystery','Romance','Sci-fi','Thriller','War','Western'];
+  const thisYear=new Date().getFullYear();
+  const field=(name,label,entries)=>'<select name="'+name+'" aria-label="'+label+'">'+
+    filterOptions([['','All '+label],...entries],params.get(name))+'</select>';
+  const controls='<form id="catalog-search" data-kind="'+kind+'" class="catalog-search"><div class="catalog-query">'+
+    '<input name="q" type="search" aria-label="Search catalog" placeholder="'+(tv?'Search TV shows':'Search movies')+'" value="'+escape(params.get('q')||'')+'">'+
+    '<button class="button">'+icon('search')+' Search</button></div><div class="catalog-selects">'+
+    field('genre','Genres',genres.map(name=>[name,name]))+
+    field('year','Years',Array.from({length:thisYear-1894},(_,i)=>[thisYear+1-i,thisYear+1-i]))+
+    field('rating','Ratings',Array.from({length:10},(_,i)=>[i+1,(i+1)+' and up']))+
+    field('country','Countries',countries)+
+    field('industry','Film Industries',Object.keys(filmIndustries).sort().map(name=>[name,name]))+
+    '<select name="sort" aria-label="Sort results">'+filterOptions([['','Newest first'],['az','A–Z'],...Object.entries(discoveryOrders)],params.get('sort'))+'</select>'+
+    '<button class="button outline">Apply filters</button></div>'+
+    (capabilities.tmdbCatalog?discoveryControls(kind,params):'')+'</form>';
+  return (browsing?hero(heading):'')+'<section class="section catalog-controls title-catalog"><h1>'+escape(heading)+'</h1>'+
+    (!tv&&browsing?'<a class="inline-link" href="/movies?nowPlaying=1&amp;sort=popular" data-nav>In theaters</a>':'')+controls+
+    (!browsing?'<a href="'+route()+'" class="inline-link" data-nav>Clear search and filters</a>':'')+'</section>'+
+    (browsing?catalogShelves(kind):'')+
+    (browsing&&optionalCookiesAllowed()?recommendationSection(kind):'')+
+    '<section class="section extended-catalog title-catalog" data-auto-discover data-kind="'+kind+'" data-shelf="'+escape(selectedShelf||'')+
+    '" data-country="'+escape(params.get('country')||filmIndustries[params.get('industry')]||'')+'">'+
+    (browsing?'<h2>All '+(tv?'TV Shows':'Movies')+'</h2>':'')+
+    '<div class="poster-grid" data-extended-results></div><div class="catalog-pagination">'+
+    '<p class="form-status" role="status"></p><button type="button" class="button outline" data-action="extended-catalog" data-page="1">Load more</button></div></section>';
 }
 
 const searchScopes={all:'All results',movie:'Movies',tv:'TV shows',person:'People'};
@@ -1232,14 +1111,20 @@ async function loadPersonPage(section){
       (person.birthday||person.birthplace?'<p>Born '+[person.birthday?releaseDateLabel(person.birthday):'',person.birthplace?'in '+person.birthplace:''].filter(Boolean).map(escape).join(' ')+'</p>':'')+
       (person.biography?'<p class="person-biography">'+escape(person.biography)+'</p>':'')+'</div></div>'+
       (person.movies.length?shelf('Selected Movies',person.movies,null):'')+(person.series.length?shelf('Selected TV Shows',person.series,null):'')+
-      '<p><small>Profile and credits provided by TMDB.</small></p>';
+      '<p><small>Profile and credits</small></p>';
   }catch{if(section.isConnected)section.innerHTML='<h1>Person unavailable</h1><p>The profile could not load. <a class="inline-link" href="/search" data-nav>Search the catalog</a>.</p>';}
 }
 
 function recommendationSection(kind){
-  const selected=state.recommendations.map(titleById).filter(title=>title&&(kind==='all'||(kind==='tv')===(title.type==='tv')));
-  return '<section class="section"><div class="section-head"><h2>For You</h2><button class="button outline" data-action="recommendations">'+(capabilities.ai?'Get AI recommendations':'Get recommendations')+'</button></div>'+
-    (selected.length?cards(selected,{featured:true}):'<p>Get suggestions based on the titles you’ve watched.'+(capabilities.ai?' Your title history helps generate the suggestions.':'')+'</p>')+'</section>';
+  const tv=kind==='tv';
+  const history=load('catalog-interests',{});
+  const candidates=Object.entries(tv?tvShelves:movieShelves).flatMap(([key])=>homeFeedData?.[key]||[]);
+  const picks=[...new Map(candidates.map(title=>[title.id,title])).values()];
+  const score=title=>(title.genres||[title.genre]).reduce((total,genre)=>total+(history[genre]||0),0);
+  const selected=state.recommendations.map(titleById).filter(title=>title&&tv===(title.type==='tv'));
+  if(!selected.length)selected.push(...picks.sort((a,b)=>score(b)-score(a)).slice(0,10));
+  return '<section class="section"><div class="section-head"><h2>For You</h2>'+(state.user?'<button class="button outline" data-action="recommendations">Refresh recommendations</button>':'')+'</div>'+
+    (selected.length?cards(selected,{featured:true}):'<p>Browse titles to personalize your suggestions.</p>')+'</section>';
 }
 
 function genres() {
@@ -1717,18 +1602,18 @@ function render() {
       firebasePanel.hidden=false;
     }).catch(()=>{});
   }
-  if(path==='/'&&!homeFeedData){
+  if(['/','/watch','/movies','/tv-shows'].includes(path)&&!homeFeedData){
     homeFeedData={};
     void getJson('/api/home-feed').then(data=>{
       homeFeedData=data;
       indexHomeFeed(data);
-      if(route()==='/'&&!dialog.open){
+      if(route()===path&&!dialog.open){
         const clue=document.querySelector('#clue')?.value;
         render();
         const field=document.querySelector('#clue');
         if(field&&clue)field.value=clue;
       }
-    }).catch(()=>{});
+    }).catch(()=>{homeFeedData=null;});
   }
   return sections;
 }
@@ -1851,7 +1736,7 @@ async function loadTitleExtras(id,selectedSeason){
       cast.innerHTML='<h3>Cast &amp; Crew</h3>'+(details.cast.length?peopleCards(details.cast.slice(0,8)):'')+
         (details.cast.length>8||details.crew.length?'<details class="additional-credits"><summary>More cast and crew</summary>'+
           (details.cast.length>8?peopleCards(details.cast.slice(8)):'')+(details.crew.length?'<h4>Crew</h4>'+peopleCards(details.crew):'')+'</details>':'')+
-        '<small>Credits provided by TMDB.</small>';
+        '';
     }
     if(browser&&details.seasons.length){
       const active=details.seasons.find(season=>String(season.number)===String(selectedSeason))||
@@ -1859,7 +1744,7 @@ async function loadTitleExtras(id,selectedSeason){
       const options=details.seasons.map(season=>[season.number,season.name||'Season '+season.number]);
       browser.hidden=false;
       browser.innerHTML='<h3>Seasons and episodes</h3><label>Season<select data-tmdb-season>'+filterOptions(options,String(active.number))+
-        '</select></label><p role="status" class="form-status"></p><ol class="episode-list"></ol><small>Episode details provided by TMDB.</small>';
+        '</select></label><p role="status" class="form-status"></p><ol class="episode-list"></ol>';
       const manual=modal.querySelector('[data-manual-episode]');
       manual.open=false;
       manual.querySelector('summary').hidden=false;
@@ -1875,7 +1760,7 @@ function detail(id,{fromResults=false,scroll=0,focus='',season}={}) {
   const archive=title.freeProvider?.market===state.country?title.freeProvider:null;
   const canPlay=playable.includes(id);
   const official=title.officialProvider;
-  const viewing=archive?'Free viewing is listed with an external provider.':canPlay?'Playback is available to eligible viewers in MovieDetect.':title.sample?'This open film preview is available in MovieDetect.':title.trailer?'No verified watch provider is available yet. You can watch the trailer.':'No verified viewing option is available for this title.';
+  const viewing=archive?'Free viewing is listed with an external provider.':canPlay?'Playback is available to eligible viewers in MovieDetect.':title.sample?'This open film preview is available in MovieDetect.':'Select Watch Now or Watch Episode to check full playback.';
   const resume=resumePosition(id);
   const episodePicker=title.type==='tv'?
     '<details data-manual-episode open><summary hidden>Enter season and episode numbers</summary><form class="episode-playback" data-episode-title="'+escape(id)+'"><label>Season <input name="season" type="number" min="0" max="999" value="1" required></label>'+
@@ -1883,9 +1768,8 @@ function detail(id,{fromResults=false,scroll=0,focus='',season}={}) {
     '<button class="button" type="submit">Watch Episode</button></form></details>':'';
   const watchAction=episodePicker?'':'<button type="button" class="button" data-action="detail-stream" data-value="'+escape(id)+'">'+
     icon('play')+' '+(resume?'Resume':title.openFilm?'Watch full film free':'Watch Now')+'</button>';
-  const action=watchAction+(title.trailer?'<button type="button" class="button outline" data-action="inline-trailer" data-value="'+
-    escape(id)+'">'+icon('play')+' Play Trailer</button>':'');
-  const bannerTrailer=title.trailer?'<button type="button" aria-label="Play trailer for '+escape(title.title)+'" class="banner-trailer-play" data-action="inline-trailer" data-value="'+id+'">'+icon('play')+'</button>':'';
+  const action=watchAction;
+  const bannerTrailer='<p class="detail-preview-status" role="status">Finding a preview…</p>';
   const rating=title.rating?'<div class="catalog-rating"><span>Catalog rating</span><strong><b aria-hidden="true">★</b> '+title.rating+'/10</strong></div>':'<p>No catalog rating available.</p>';
   const similar=titles.filter(item=>item.id!==id&&item.type===title.type&&(item.genres||[item.genre]).some(genre=>(title.genres||[title.genre]).includes(genre)))
     .sort((a,b)=>(b.rating||0)-(a.rating||0)).slice(0,5);
@@ -1909,6 +1793,12 @@ function detail(id,{fromResults=false,scroll=0,focus='',season}={}) {
     '<div class="regional-providers" data-watch-id="'+id+'"></div>'+
     (title.type==='tv'&&capabilities.episodeListings?'<button type="button" class="button outline" data-action="episode-listings" data-value="'+escape(id)+'">Browse episode availability</button><div data-episode-listings aria-live="polite"></div>':'')+'</div></details><section><h3>Ratings &amp; Reviews</h3>'+rating+'<div data-omdb></div></section></aside></div>'+(similar.length?'<section class="detail-similar"><h3>Similar titles</h3>'+cards(similar)+'</section>':'')+
     '<div class="detail-rails"><div data-title-recommendations>'+recommendationsRail(picks)+'</div>'+shelf('Trending Now',trending,null)+'</div></article>','detail');
+  if(optionalCookiesAllowed()&&!focus){
+    const interests=load('catalog-interests',{});
+    for(const genre of title.genres||[title.genre])if(genre)interests[genre]=Math.min(50,(interests[genre]||0)+1);
+    persist('catalog-interests',interests);
+  }
+  void playInlineTrailer(id);
   void loadTitleExtras(id,season);
   loadTitleRecommendations(id);
   const schedulePanel=modal.querySelector('.tv-schedule');
@@ -1938,7 +1828,7 @@ function detail(id,{fromResults=false,scroll=0,focus='',season}={}) {
       ['Writer',metadata.writer],['Cast',metadata.cast],['Awards',metadata.awards]];
     metadataPanel.innerHTML='<dl class="title-metadata">'+[...metadata.ratings.map(item=>[item.source,item.value]),...details]
       .filter(([,value])=>value).map(([label,value])=>'<div><dt>'+escape(label)+'</dt><dd>'+escape(value)+'</dd></div>').join('')+
-      '</dl><small class="subtle">Ratings and credits via OMDb</small>';
+      '</dl><small class="subtle">Ratings and credits</small>';
   }).catch(()=>{});
   if(focus)modal.querySelector('[data-action="'+CSS.escape(focus)+'"]')?.focus({preventScroll:true});
   dialog.scrollTop=scroll;
@@ -1956,16 +1846,25 @@ function detail(id,{fromResults=false,scroll=0,focus='',season}={}) {
     else options.addEventListener('toggle',()=>{if(options.open)load();});
   }
 }
-function playInlineTrailer(id){
+async function playInlineTrailer(id){
   const title=titleById(id);
   const media=modal.querySelector('.detail-media');
-  if(!title?.trailer||!media)return;
-  const url=new URL(playerUrl(title,true));
-  url.searchParams.set('mute','0');
-  if(!media.querySelector('iframe')){
-    media.innerHTML='<iframe tabindex="0" title="'+escape(title.title)+' trailer" src="'+escape(url.href)+'" allow="autoplay; fullscreen; encrypted-media" allowfullscreen></iframe>';
-  }else media.querySelector('iframe').focus({preventScroll:true});
-  dialog.scrollTop=0;
+  if(!title||!media)return;
+  let trailer=title.trailer;
+  if(!validPreview(trailer)){
+    try{({trailer}=await getJson('/api/title-preview?'+new URLSearchParams({id})));}catch{}
+  }
+  if(!media.isConnected||!dialog.open)return;
+  if(!validPreview(trailer)){
+    media.textContent='No preview is available for this title.';
+    return;
+  }
+  const url=new URL(playerUrl({...title,trailer},true));
+  url.searchParams.set('mute','1');
+  url.searchParams.set('controls','1');
+  url.searchParams.set('loop','0');
+  media.closest('.detail-backdrop').classList.add('has-preview');
+  media.innerHTML='<iframe title="'+escape(title.title)+' preview" src="'+escape(url.href)+'" allow="autoplay; fullscreen; encrypted-media" allowfullscreen></iframe>';
 }
 function detailPlayback(id,button){
   detailReturn={id,fromResults:Boolean(resultReturn&&!resultReturn.chat),scroll:dialog.scrollTop,focus:button.dataset.action};
@@ -2139,6 +2038,7 @@ async function openStream(kind,id,skip=[],episode={},requestedSource='',switched
       return;
     }
     const source=data.stream;
+    if(kind!=='event'&&source?.type==='youtube')throw new Error('This title has no full in-app playback source.');
     if(source&&!reducedMotion.matches&&!document.hidden){
       const loader=modal.querySelector('.playback-search .app-loader');
       if(loader){
@@ -2192,7 +2092,7 @@ async function openStream(kind,id,skip=[],episode={},requestedSource='',switched
       if(!choices.length)return;
       const current=choices.find(choice=>choice.key===data.sourceKey);
       const label=choice=>{
-        const parts=[choice.provider,choice.qualityHeight?choice.qualityHeight+'p':choice.providerPage?'Provider page':choice.embedOnly?'Provider quality unverified':'Quality varies'];
+        const parts=['Player '+(choices.indexOf(choice)+1),choice.qualityHeight?choice.qualityHeight+'p':choice.providerPage?'Provider page':choice.embedOnly?'Provider quality unverified':'Quality varies'];
         if(choice.rating)parts.push(choice.rating.average.toFixed(1)+'/5 ('+choice.rating.votes+')');
         if(choice.subtitles)parts.push(choice.subtitles+' subtitle tracks');
         return parts.join(' · ');
@@ -2234,7 +2134,7 @@ async function openStream(kind,id,skip=[],episode={},requestedSource='',switched
     if(source.type==='provider-page'){
       const url=new URL(source.url);
       if(url.protocol!=='https:'||url.username||url.password)throw new Error('Provider page unavailable.');
-      show('<header class="provider-browser-bar"><div><h2>'+escape(title)+'</h2><p>'+escape(source.provider)+
+      show('<header class="provider-browser-bar"><div><h2>'+escape(title)+'</h2><p>'+'MovieDetectAI'+
         ' · Provider player</p></div><button class="button outline" type="button" data-provider-back>Back to title</button></header>'+
         '<p class="form-status" role="status">If this player stalls or shows a preview, try another source.</p>'+
         '<iframe class="provider-browser" title="'+escape(title)+' on '+escape(source.provider)+
@@ -2632,6 +2532,7 @@ async function loadExtendedCatalog(button){
   const status=container.querySelector('[role="status"]');
   const params=new URLSearchParams(location.search);
   params.set('type',container.dataset.kind);
+  if(container.dataset.shelf)params.set('shelf',container.dataset.shelf);
   params.set('country',container.dataset.country);
   params.set('market',state.country);
   params.set('language',state.language);
@@ -2642,13 +2543,17 @@ async function loadExtendedCatalog(button){
   try{
     const data=await getJson('/api/catalog/discover?'+params);
     if(!container.isConnected)return;
-    const used=new Set([...main.querySelectorAll('.rail-card[data-title]')].map(card=>card.dataset.title));
+    const used=new Set([...container.querySelectorAll('.rail-card[data-title]')].map(card=>card.dataset.title));
     const results=data.results.filter(title=>!used.has(title.id));
     indexHomeFeed({results});
-    if(results.length)container.querySelector('[data-extended-results]').insertAdjacentHTML('beforeend',cards(results));
+    if(results.length){
+      const markup=document.createElement('template');
+      markup.innerHTML=cards(results,{upcoming:['upcoming','upcomingShows'].includes(container.dataset.shelf)});
+      container.querySelector('[data-extended-results]').append(...markup.content.firstElementChild.children);
+    }
     status.textContent=results.length?results.length+' additional titles loaded.':data.nextPage?'No new matches on this page.':'No more matching titles.';
     if(data.source==='index')button.dataset.index='1';
-    if(data.nextPage){button.dataset.page=data.nextPage;button.textContent='Load more titles';}
+    if(data.nextPage){button.dataset.page=data.nextPage;button.textContent='Load more';}
     else button.hidden=true;
   }catch{if(container.isConnected){status.textContent='The extended catalog is temporarily unavailable.';button.textContent='Try again';}}
   finally{button.disabled=false;}
@@ -2705,9 +2610,10 @@ const actions = {
     button.disabled=true;
     try{
       const response=await getJson('/api/viewer/recommendations');
+      if(response.titles)indexHomeFeed({recommendations:response.titles});
       state.recommendations=response.results;
-      if(state.recommendations.length)render();
-      announce(state.recommendations.length?'Recommendations updated.':'Watch some titles to get personalized recommendations.');
+      render();
+      announce(state.recommendations.length?'Recommendations updated.':'Suggestions use the titles you’ve browsed here.');
     }catch(error){announce(error.message,true);}
     finally{button.disabled=false;}
   },
@@ -2753,7 +2659,6 @@ const actions = {
     } catch(error){announce(error.message,true);}
     finally{button.disabled=false;}
   },
-  'more-free-movies':(page,button)=>loadMoreFreeMovies(Number(page),button),
   'rail-prev':(_,button)=>moveRail(button,-1), 'rail-next':(_,button)=>moveRail(button,1),
   'extended-catalog':(_,button)=>loadExtendedCatalog(button),
   'global-more':(_,button)=>loadGlobalSearch(button),
@@ -2880,10 +2785,18 @@ window.addEventListener('popstate',()=>{
 const backToTop=document.createElement('button');
 backToTop.type='button';
 backToTop.className='button outline back-to-top';
-backToTop.textContent='Back to top ↑';
+backToTop.innerHTML=icon('up');
+backToTop.setAttribute('aria-label','Back to top');
 backToTop.hidden=window.scrollY<640;
 backToTop.addEventListener('click',()=>window.scrollTo({top:0,behavior:reducedMotion.matches?'instant':'smooth'}));
 document.body.append(backToTop);
+document.addEventListener('error',event=>{
+  const image=event.target;
+  if(image instanceof HTMLImageElement&&image.hasAttribute('data-poster-image')&&!image.dataset.fallback){
+    image.dataset.fallback='true';
+    image.src=artwork('catalog-placeholder');
+  }
+},true);
 const stickyHeader=document.querySelector('#header');
 let previousScroll=Math.max(0,window.scrollY);
 let scrollDirection=0;
@@ -2923,15 +2836,6 @@ document.addEventListener('submit',async event=>{
     event.preventDefault();
     const q=new FormData(form).get('q').trim();
     if(q)navigate('/search?'+new URLSearchParams({q}));
-    return;
-  }
-  if(form.matches('[data-discovery-form]')){
-    event.preventDefault();
-    const params=new URLSearchParams(location.search);
-    for(const key of ['q','page','free','upcoming'])params.delete(key);
-    for(const [key,value] of new FormData(form)){if(value)params.set(key,value);else params.delete(key);}
-    state.filter='All';
-    navigate(location.pathname+(params.size?'?'+params:''));
     return;
   }
   if(form.id==='manual-payment-request'){
@@ -3049,6 +2953,8 @@ document.addEventListener('submit',async event=>{
    event.preventDefault(); const params=new URLSearchParams(location.search);
    state.filter='All';
    params.delete('page');
+   params.delete('shelf');
+   params.delete('upcoming');
    for(const [key,value] of new FormData(form)) {if(value.trim()) params.set(key,value.trim()); else params.delete(key);}
    if(params.get('q')&&['/movies','/tv-shows'].includes(route())){
      for(const key of discoveryKeys)params.delete(key);

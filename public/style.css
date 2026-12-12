@@ -1049,3 +1049,14 @@ body:has(#dialog[open]){overflow:hidden}
 .cookie-preferences .detail-actions{margin:12px 0 8px}
 .cookie-preferences>a{color:var(--teal);font-size:.85rem;text-decoration:underline}
 body:has(.cookie-preferences:not([hidden])) .back-to-top{bottom:auto;top:70px}
+
+.title-catalog .poster-grid{grid-template-columns:repeat(auto-fill,minmax(min(145px,100%),1fr));gap:clamp(16px,2vw,28px)}
+.catalog-pagination{display:grid;justify-items:center;gap:8px;margin:28px auto 12px;text-align:center}
+.title-screen .detail-backdrop.has-preview{display:flex;flex-direction:column;min-height:0;padding-top:0}
+.title-screen .detail-backdrop.has-preview::before{display:none}
+.title-screen .has-preview .detail-media{position:relative;inset:auto;z-index:1;aspect-ratio:16/9;width:100%;background:#070d10}
+.title-screen .has-preview .detail-heading{position:relative}
+.title-screen .detail-preview-status{align-self:start;margin:16px;padding:8px;background:var(--bg)}
+.back-to-top{left:auto;right:max(20px,env(safe-area-inset-right));bottom:76px;width:44px;height:44px;padding:10px;border-radius:50%}
+
+.catalog-pagination button[hidden]{display:none}
