@@ -1657,15 +1657,28 @@ function mountHumanVerification(container){
   if(!container)return;
   humanWidgetLoader??=new Promise((resolve,reject)=>{
     const script=document.createElement('script');
-    script.src='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
-    script.onload=()=>window.turnstile.ready(resolve);
-    script.onerror=reject;
+    const timeout=setTimeout(fail,15000);
+    function cleanup(){
+      clearTimeout(timeout);
+      delete window.movieDetectTurnstileReady;
+    }
+    function fail(){
+      cleanup();
+      script.remove();
+      reject(new Error('Turnstile could not load.'));
+    }
+    window.movieDetectTurnstileReady=()=>{
+      cleanup();
+      resolve(window.turnstile);
+    };
+    script.src='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=movieDetectTurnstileReady';
+    script.onerror=fail;
     document.head.append(script);
   }).catch(error=>{humanWidgetLoader=null;throw error;});
-  void humanWidgetLoader.then(()=>{
+  void humanWidgetLoader.then(turnstile=>{
     if(!container.isConnected)return;
     container.replaceChildren();
-    container.dataset.widgetId=window.turnstile.render(container,{
+    container.dataset.widgetId=turnstile.render(container,{
       sitekey:capabilities.humanSiteKey,action:container.closest('form').dataset.signup==='true'?'signup':'signin',
       size:'flexible','response-field-name':'humanToken'
     });
