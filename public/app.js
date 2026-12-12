@@ -1645,6 +1645,8 @@ async function firebaseEmailClient(payload){
   firebaseConfigRequest??=getJson('/api/auth/firebase/config').catch(()=>{firebaseConfigRequest=null;return {};});
   const {config}=await firebaseConfigRequest;
   if(!config)return null;
+  if(payload.action==='signup'&&capabilities.humanSiteKey)
+    await post('/api/auth/signup',{humanToken:payload.humanToken,provider:'firebase'});
   const {firebaseEmail}=await import('/firebase-web.js');
   return firebaseEmail(config,payload);
 }
@@ -3075,7 +3077,7 @@ document.addEventListener('submit',async event=>{
      if(form.dataset.provider==='supabase'){
        authResult=await post(endpoint,{...payload,provider:'supabase'});
      }else{
-       const firebaseSignup=signingUp&&!capabilities.email&&!capabilities.humanSiteKey;
+       const firebaseSignup=signingUp&&!capabilities.email;
        authResult=firebaseSignup?await firebaseEmailClient({...payload,action:'signup'}):null;
        if(!authResult){
          try{state.user=(await post(endpoint,payload)).user;}
