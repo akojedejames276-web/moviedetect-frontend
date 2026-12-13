@@ -1065,3 +1065,14 @@ body:has(.cookie-preferences:not([hidden])) .back-to-top{bottom:auto;top:70px}
 .best-match-content .result-watch header{display:flex;flex-wrap:wrap}
 .best-match-content .result-watch label,.best-match-content .result-watch select{min-width:0;max-width:100%}
 .best-match-content p{overflow-wrap:anywhere}
+
+.comparison-card,.comparison-card.monthly{min-height:0;min-width:0;gap:18px}
+.comparison-card .comparison-label{min-height:0}
+.comparison-card .plan-price{overflow-wrap:anywhere}
+.comparison-card .plan-price strong{font-size:clamp(25px,3.2vw,39px)}
+.comparison-card .button{margin-top:auto;text-align:center}
+.comparison-includes li>svg{flex:none}
+#dialog .comparison-grid{width:100%;gap:14px;margin:24px auto}
+#dialog .comparison-card,#dialog .comparison-card.monthly{padding:17px}
+.account-notifications{padding-inline-start:20px;line-height:1.55}
+.quote dd{overflow-wrap:anywhere;text-align:right}

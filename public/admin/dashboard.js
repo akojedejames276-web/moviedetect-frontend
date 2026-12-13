@@ -15,7 +15,7 @@ const toolbar=document.querySelector('#toolbar');
 const planDialog=document.querySelector('#plan-dialog');
 const planForm=planDialog.querySelector('form');
 const planStatus=planDialog.querySelector('#plan-status');
-const plans=['Free','Movies','Live','All Access','Standard','Premium'];
+const plans=['Free','Movies','Live','All Access','Standard','Premium','Basic'];
 const sources={nexstream:'NexStream',vidsrc:'VidSrc',youtube:'YouTube',mp4:'MP4',webm:'WebM',hls:'HLS'};
 const escaped=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const date=value=>value&&Number.isFinite(Date.parse(value))?new Date(value).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}):'—';
@@ -40,11 +40,13 @@ function table(headers,rows){
     '</tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map((cell,index)=>'<td data-label="'+headers[index]+'"><div>'+cell+'</div></td>').join('')+
     '</tr>').join('')+'</tbody></table></div>';
 }
-function renderOverview({stats,activity,proceeds=[]}){
+function renderOverview({stats,activity,proceeds=[],expiring=[],expiringCount=0}){
   const cards={accounts:'Viewer accounts',verified:'Verified email addresses',paid:'Paid membership orders',pending:'Open support items'};
   return '<div class="cards">'+Object.entries(cards).map(([key,label])=>'<article class="card muted">'+label+'<strong>'+
     Number(stats[key]).toLocaleString()+'</strong></article>').join('')+'</div>'+
-    '<section class="panel"><h2>Recorded proceeds</h2>'+table(['Currency','Payment source','Payments','Amount'],proceeds.map(item=>[
+    '<section class="panel"><h2>Memberships expiring in 10 days ('+escaped(expiringCount)+')</h2>'+
+    table(['Account','Plan','Paid through'],expiring.map(item=>[escaped(item.userId),escaped(item.plan),escaped(date(item.date))]))+
+    '</section><section class="panel"><h2>Recorded proceeds</h2>'+table(['Currency','Payment source','Payments','Amount'],proceeds.map(item=>[
       escaped(item.currency),item.manual?'Manual confirmation':item.sandbox?'Online test':'Online',escaped(item.payments),escaped(money(item.amount,item.currency))
     ]))+'</section><section class="panel"><h2>Recent admin activity</h2>'+(activity.length?'<ul class="list">'+activity.map(item=>
     '<li><div>'+escaped(item.action)+'<div class="muted meta">'+escaped(item.target)+'</div></div><time class="muted meta">'+

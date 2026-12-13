@@ -49,7 +49,7 @@ const state = {
   language:load('language','en'),currency:load('currency','USD'),country:load('country',initialCountry()),
   saved:load('saved',[]), reminder:load('reminder',[]),releaseReminders:[],progress:{},offline:!navigator.onLine,
   user:await getJson('/api/auth/me').then(data=>data.user).catch(()=>null),
-  clue:'', matches:null, followUp:'', engine:'', memberships:[], payments:[], recommendations:[], hero:0, filter:'All', category:'All', eventStatus:'Upcoming'
+  clue:'', matches:null, followUp:'', engine:'', memberships:[], payments:[], billingReminders:[], recommendations:[], hero:0, filter:'All', category:'All', eventStatus:'Upcoming'
 };
 const features = [
   {id:'avatar', image:'avatar-backdrop'},
@@ -73,6 +73,14 @@ let events=liveEvents.length?liveEvents:fallbackEvents;
 let tracking=null;
 const viewerFields=['language','country','currency'];
 let pendingCheckout;
+function savePendingCheckout(selection){
+  pendingCheckout=selection;
+  try{
+    if(selection)sessionStorage.setItem('md-pending-checkout',JSON.stringify(selection));
+    else sessionStorage.removeItem('md-pending-checkout');
+  }catch{}
+}
+try{pendingCheckout=JSON.parse(sessionStorage.getItem('md-pending-checkout'));}catch{}
 let voiceCapture;
 let streamPlayer;
 const eventStart = new Date();
@@ -196,6 +204,7 @@ function resetViewer(){
   state.recommendations=[];
   state.reminder=load('reminder',[]);
   state.releaseReminders=[];
+  state.billingReminders=[];
   state.language=load('language','en');
   state.country=load('country',initialCountry());
   state.currency=load('currency','USD');
@@ -1171,6 +1180,7 @@ function pricing(inPopup=false) {
   const heading=inPopup?'h2':'h1';
   const tiers=subscriptionPrices[billingCurrency]||[];
   const benefits={
+    Basic:['Full playback for eligible movies and TV episodes','Monthly, quarterly, or yearly access'],
     Standard:['Full playback for eligible movies and TV episodes','Watchlist and viewing progress across devices','Manage your membership and payments in Profile'],
     Premium:['Everything in Standard','Eligible live broadcasts and event replays','Save reminders for upcoming events']
   };
@@ -1181,15 +1191,12 @@ function pricing(inPopup=false) {
       '<option value="'+term+'" '+(Number(term)===selectedBillingTerm?'selected':'')+'>'+label+
       (term==='3'?' · 10% off':term==='12'?' · 20% off':'')+'</option>').join('')+'</select></label></div></div>'+
     '<div class="section comparison-grid">'+
-    '<article class="plan-card comparison-card free"><div class="comparison-label"><h2>Free</h2><p class="plan-price"><strong>'+
-    formatMoney(0,billingCurrency)+'</strong></p></div><div class="comparison-includes">'+list(['Browse and search the catalog','Watch available trailers','Find viewing options in your region'])+
-    '</div><a class="button" href="'+(state.user?'/watch':'/signup')+'" data-nav>Start Free</a></article>'+
     tiers.map(tier=>{
       const term=tier.terms.find(option=>option.months===selectedBillingTerm);
       return '<article class="plan-card comparison-card '+(tier.name==='Premium'?'monthly':'')+
         '"><div class="comparison-label"><h2>'+escape(tier.name)+'</h2><p class="plan-price"><strong>'+formatMoney(term.total,billingCurrency)+
         '</strong> <small>per '+(term.months===1?'month':term.months===3?'quarter':'year')+'</small></p>'+
-        (term.discount?'<p>Save '+term.discount+'% against monthly billing</p>':'')+'</div><div class="comparison-includes">'+
+        (tier.name==='Basic'&&term.months===1?'<p>About US$1.55</p>':'')+(term.discount?'<p>Save '+term.discount+'% against monthly billing</p>':'')+'</div><div class="comparison-includes">'+
         list(benefits[tier.name]||[])+'</div><button class="button" type="button" data-action="subscription-checkout" data-value="'+
         tier.id+'">Choose '+escape(tier.name)+'</button></article>';
     }).join('')+'</div><section class="section comparison-faq">'+
@@ -1240,8 +1247,7 @@ function profile() {
  const user=state.user;
  const avatar=user.avatar?'<img class="profile-avatar" alt="" src="'+escape(user.avatar)+'">':
    '<span class="profile-avatar" aria-hidden="true">'+escape(Array.from(user.name)[0]?.toUpperCase()||'?')+'</span>';
- const due=user.installmentReminders?state.memberships.find(member=>!member.paused&&!member.expired&&member.nextDue&&!member.sandbox&&Date.parse(member.nextDue)-Date.now()<=7*86400000&&
-   (member.canPay||Date.parse(member.nextDue)>Date.now())):null;
+
  const payments=state.payments.map(record=>'<li><span><strong>'+escape(record.plan)+'</strong>'+
    (record.installment?' · Installment '+record.installment:'')+'<small>'+(record.paidAt?formatDate(record.paidAt):'Date unavailable')+
    ' · '+(record.manual?'Manual payment':record.sandbox?'Test payment':'Paid')+'</small></span><div><strong>'+formatMoney(record.amount,record.currency)+'</strong>'+
@@ -1259,7 +1265,7 @@ function profile() {
      '<a href="#'+id+'">'+icon(glyph)+' '+escape(label)+'</a>').join('')+'</nav>'+
    '<button type="button" class="plain account-signout" data-action="signout">Sign out '+icon('arrow')+'</button></aside>'+
    '<div class="account-content">'+
-   (payment==='return'?'<p class="account-message" role="status">Payment status updates after confirmation from Monnify.</p>':
+   (payment==='return'?'<p data-payment-status class="account-message" role="status">Checking payment confirmation from Monnify.</p>':
      '')+
    '<section id="personal" class="account-card"><h2>Profile</h2><p>Choose your display name, picture, and appearance.</p>'+
    '<form id="profile-form" class="account-form"><div class="account-fields">'+
@@ -1285,18 +1291,90 @@ function profile() {
      '<div class="account-row"><div><strong>Phone sign-in</strong><p>Use your mobile number and SMS code to sign in.</p></div></div>')+
    '</section><section id="reminders" class="account-card"><h2>Reminders</h2>'+
    '<form id="reminder-settings-form" class="account-form"><label class="check-label"><input name="installmentReminders" type="checkbox" '+
-    (user.installmentReminders?'checked':'')+'> Show upcoming installment reminders in your account</label>'+
+    (user.installmentReminders?'checked':'')+'> Show upcoming installment reminders</label>'+
    '<div class="account-save"><button class="button outline" type="submit">Save reminders</button><p class="form-status" role="status"></p></div></form>'+
+   '<button type="button" class="button outline" data-action="enable-browser-alerts">Enable browser alerts</button>'+
    releaseRemindersPanel()+'</section>'+
    '<section id="billing" class="account-card profile-billing"><h2>Membership &amp; billing</h2>'+
    '<div class="account-row"><div><strong>'+escape(current)+' plan</strong><p>Pausing premium access keeps your original paid-through date.</p></div>'+
    '<button type="button" class="button outline" data-action="plans">View plans</button></div>'+
    '<p>Monnify presents available Nigerian naira payment options at checkout.</p>'+
-   (due?'<p class="billing-reminder" role="status">Installment reminder · '+formatMoney(due.amountDue,due.currency)+' due '+formatDate(due.nextDue)+'</p>':'')+
+   notificationList()+
    '<h3>Memberships</h3>'+(membershipCards?'<div class="plan-grid">'+membershipCards+'</div>':'<p class="empty">No memberships yet.</p>')+
    '<h3>Payment history</h3>'+(payments?'<ul class="payment-history">'+payments+'</ul>':'<p class="empty">No payments recorded.</p>')+'</section>'+
    '<section class="account-card account-help"><h2>Need help?</h2><button type="button" class="button outline" data-action="support">Contact support</button>'+
    '<a class="inline-link" href="/privacy" data-nav>Privacy policy</a></section></div></div></div>';
+}
+function currentNotifications(){
+  const billing=state.billingReminders.filter(item=>item.type==='expiry'||state.user?.installmentReminders).map(item=>({
+    id:item.id,text:item.type==='expiry'?item.plan+' access ends '+formatDate(item.date)+'.':
+      item.plan+' installment of '+formatMoney(item.amount,item.currency)+' is due '+formatDate(item.date)+'.'
+  }));
+  const payment=state.payments.filter(item=>!item.sandbox&&item.id).slice(0,5).map(item=>({
+    id:'paid:'+item.id,text:item.plan+' payment confirmed'+(item.installment?' for installment '+item.installment:'')+'.'
+  }));
+  const releases=state.releaseReminders.filter(item=>['available','release-date-reached'].includes(item.status)).map(item=>({
+    id:[item.titleId,item.kind,item.country,item.date||item.status].join(':'),
+    text:(item.title?.title||titleById(item.titleId)?.title||'A saved title')+
+      (item.status==='release-date-reached'?' has reached its scheduled release date.':' has a viewing option available.')
+  }));
+  return [...billing,...releases,...payment];
+}
+function notificationList(){
+  const items=currentNotifications();
+  return '<div data-account-notifications><h3>Notifications</h3>'+
+    (items.length?'<ul class="account-notifications">'+items.map(item=>'<li>'+escape(item.text)+'</li>').join('')+'</ul>':
+      '<p>No current notifications.</p>')+'</div>';
+}
+let lastNotificationRefresh=0;
+async function refreshNotifications(){
+  const viewer=state.user?.id;
+  if(!viewer||state.offline)return;
+  if(Date.now()-lastNotificationRefresh>=300000){
+    lastNotificationRefresh=Date.now();
+    const checks=state.releaseReminders.some(item=>item.kind==='provider');
+    await Promise.all([refreshMemberships(),getJson('/api/viewer/releases'+(checks?'?check=1':'')).then(data=>{
+      if(state.user?.id===viewer)state.releaseReminders=data.reminders;
+    }).catch(()=>{})]);
+  }
+  if(state.user?.id!==viewer)return;
+  main.querySelector('[data-account-notifications]')?.insertAdjacentHTML('afterend',notificationList());
+  const lists=main.querySelectorAll('[data-account-notifications]');
+  if(lists.length>1)lists[0].remove();
+  if(!('Notification' in window)||Notification.permission!=='granted')return;
+  const registration=await navigator.serviceWorker?.getRegistration();
+  if(!registration)return;
+  const key='seen-notifications-'+viewer;
+  const seen=new Set(load(key,[]));
+  for(const item of currentNotifications()){
+    if(seen.has(item.id))continue;
+    try{
+      await registration.showNotification('MovieDetectAI',{body:item.text,tag:item.id,icon:'/icon-192.png'});
+      seen.add(item.id);
+    }catch{}
+  }
+  persist(key,[...seen].slice(-100));
+}
+async function confirmReturnedPayment(){
+  const params=new URLSearchParams(location.search);
+  let previous;
+  try{previous=JSON.parse(sessionStorage.getItem('md-monnify-return'));}catch{}
+  const id=params.get('order')||previous?.id;
+  const step=Number(params.get('step')??previous?.step??0);
+  const status=main.querySelector('[data-payment-status]');
+  if(!status)return;
+  if(!id){status.textContent='Check payment history for confirmation from Monnify.';return;}
+  try{
+    const result=await post('/api/billing/confirm',{id,step});
+    await refreshMemberships();
+    try{sessionStorage.removeItem('md-monnify-return');}catch{}
+    history.replaceState(null,'','/profile');
+    render();
+    announce(result.membership.sandbox?'Test payment confirmed.':'Payment confirmed.');
+    void refreshNotifications();
+  }catch{
+    status.textContent='Monnify has not confirmed this payment yet. Refresh this page to check again.';
+  }
 }
 function releaseRemindersPanel(){
   const reminders=state.releaseReminders;
@@ -2304,9 +2382,13 @@ async function openStream(kind,id,skip=[],episode={},requestedSource='',switched
 let quoteVersion = 0;
 let activeQuote;
 async function refreshMemberships() {
-  const data=state.user?await getJson('/api/billing/memberships').catch(()=>null):null;
-  state.memberships=data?.memberships||[];
+  const userId=state.user?.id;
+  if(!userId)return;
+  const data=await getJson('/api/billing/memberships').catch(()=>null);
+  if(!data||state.user?.id!==userId)return;
+  state.memberships=data.memberships||[];
   state.payments=data?.payments||[];
+  state.billingReminders=data?.reminders||[];
 }
 async function checkout(plan,split=false,term=3) {
   const version=++quoteVersion;
@@ -2316,7 +2398,7 @@ async function checkout(plan,split=false,term=3) {
     if(version!==quoteVersion || !dialog.open)return;
     activeQuote={plan,currency:quote.currency,split,term};
     const paymentButton=quote.hosted?'<button class="button" data-action="confirm-quote">Continue to Monnify</button>':'<p role="status">Monnify checkout is awaiting configuration.</p>';
-    const manualRequest=state.user&&!split&&[4,5].includes(plan)?'<details class="manual-payment"><summary>Already paid outside Monnify?</summary>'+
+    const manualRequest=state.user&&!split&&[4,5,6].includes(plan)?'<details class="manual-payment"><summary>Already paid outside Monnify?</summary>'+
       '<form id="manual-payment-request" class="stack-form"><label>Payment reference<input name="reference" required minlength="3" maxlength="120" autocomplete="off"></label>'+
       '<button class="button outline">Request payment review</button><p class="form-status" role="status"></p></form></details>':'';
     const schedule=quote.term===1?'':('<div class="tabs"><button data-action="upfront" data-value="'+plan+'" aria-pressed="'+!split+'">Upfront</button><button data-action="split" data-value="'+plan+'" aria-pressed="'+split+'">3 installments</button></div>');
@@ -2330,14 +2412,14 @@ async function checkout(plan,split=false,term=3) {
 async function payMembership(payload,button) {
   if(!payload)return;
   if(!state.user){
-    pendingCheckout=payload;
+    savePendingCheckout(payload);
     if(dialog.open)dialog.close();
     navigate('/signin');
     announce('Sign in to continue to checkout.');
     return;
   }
   if(!state.user.emailVerified){
-    pendingCheckout=payload;
+    savePendingCheckout(payload);
     show('<h2>Verify your email before checkout</h2><p>Confirm your email to continue to payment.</p>'+
       '<a class="button" href="/verify-email" data-nav>Verify my email</a>');
     return;
@@ -2348,6 +2430,8 @@ async function payMembership(payload,button) {
     if(result.url){
       const destination=new URL(result.url);
       if(destination.protocol!=='https:'||!destination.hostname.endsWith('.monnify.com'))throw new Error('Monnify checkout is unavailable.');
+      savePendingCheckout(null);
+      try{sessionStorage.setItem('md-monnify-return',JSON.stringify({id:result.id,step:result.step}));}catch{}
       location.assign(destination.href);
       return;
     }
@@ -2562,6 +2646,12 @@ async function loadExtendedCatalog(button){
   finally{button.disabled=false;}
 }
 const actions = {
+  'enable-browser-alerts':async()=>{
+    if(!('Notification' in window)){announce('Browser alerts are unavailable on this device.');return;}
+    const permission=await Notification.requestPermission();
+    if(permission==='granted'){announce('Browser alerts are enabled while MovieDetectAI is open.');void refreshNotifications();}
+    else announce('Enable notifications in your browser settings to receive alerts.');
+  },
   'cookie-settings':()=>{const panel=cookiePanel();panel.hidden=false;panel.querySelector('button').focus();},
   'dismiss-install':dismissInstallReminder,
   'verify-email-request':(_,button)=>sendVerificationLink(button),
@@ -2623,7 +2713,7 @@ const actions = {
   settings, assistant, trailer, plans:()=>show(pricing(true),'plans'),
   'mobile-menu':()=>show('<h2>MovieDetect</h2><div class="mobile-nav-links">'+routes.map((path,i)=>'<a data-nav href="'+path+'">'+t(routeNames[i])+'</a>').join('')+
     '<button type="button" class="button outline" data-action="settings">'+t('Language and currency')+'</button>'+installButton('plain')+(state.user?'<button type="button" class="button outline" data-action="profile">Profile</button>':'<a data-nav href="/signin">Sign In</a><a data-nav href="/signup">Get Started</a>')+'</div>','drawer'), install:installApp, title:id=>detail(id), event:eventDetail,
-  signout:async()=>{try{await post('/api/auth/signout');state.user=null;state.memberships=[];state.payments=[];pendingCheckout=null;resetViewer();if(dialog.open)dialog.close();navigate('/');}catch(error){announce(error.message);}}, close:closePanel,
+  signout:async()=>{try{await post('/api/auth/signout');state.user=null;state.memberships=[];state.payments=[];savePendingCheckout(null);resetViewer();if(dialog.open)dialog.close();navigate('/');}catch(error){announce(error.message);}}, close:closePanel,
   mode:useMode,'voice-listen':(_,button)=>listenForClue(button),
   'sport-highlight':(id,button)=>{
     const items=JSON.parse(button.closest('[data-sports-items]').dataset.sportsItems);
@@ -2904,8 +2994,8 @@ document.addEventListener('submit',async event=>{
         if(playback)await playback.resume();
         else if(state.user?.emailVerified&&pendingCheckout){
           const selection=pendingCheckout;
-          pendingCheckout=null;
-          if(!selection.id)await checkout(selection.plan,selection.split,selection.term);
+          savePendingCheckout(null);
+          if(selection.id)await payMembership(selection);else await checkout(selection.plan,selection.split,selection.term);
         }
       }
     }catch(error){status.textContent=error.message;}
@@ -3043,8 +3133,8 @@ document.addEventListener('submit',async event=>{
      navigate(playback?.path||(next==='watch'?'/watch?free=1':['/watchlist','/library'].includes(next)?next:'/profile'));
      if(playback)await playback.resume();
      if(pendingCheckout){
-       const selection=pendingCheckout;pendingCheckout=null;
-       await checkout(selection.plan,selection.split,selection.term);
+       const selection=pendingCheckout;savePendingCheckout(null);
+       if(selection.id)await payMembership(selection);else await checkout(selection.plan,selection.split,selection.term);
      }
     } else if(form.id==='contact-form'){
      const response=await post('/api/contact',payload);
@@ -3096,6 +3186,13 @@ document.addEventListener('submit',async event=>{
 if(state.user)await Promise.all([refreshMemberships(),refreshViewer()]);
 else resetViewer();
 const initialSections=render();
+if(state.user&&route()==='/profile'&&new URLSearchParams(location.search).get('payment')==='return')void confirmReturnedPayment();
+else if(state.user?.emailVerified&&pendingCheckout){
+  const selection=pendingCheckout;
+  savePendingCheckout(null);
+  if(selection.id)void payMembership(selection);else void checkout(selection.plan,selection.split,selection.term);
+}
+if(state.user)void refreshNotifications();
 if(!cookieChoice())cookiePanel().hidden=false;
 if(route()==='/'){
   let timer;
@@ -3108,7 +3205,7 @@ window.addEventListener('online',()=>{
   state.offline=false;updateConnection();void syncProgress(state.user?.id);void refreshLiveEvents();
 });
 window.addEventListener('pagehide',()=>{tracking?.flush();void syncProgress(state.user?.id);});
-setInterval(()=>{if(!document.hidden){void refreshLiveEvents();void syncProgress(state.user?.id);}},60000);
+setInterval(()=>{if(!document.hidden){void refreshLiveEvents();void syncProgress(state.user?.id);void refreshNotifications();}},60000);
 
 
 window.addEventListener('moviedetect-install-change',renderChrome);
