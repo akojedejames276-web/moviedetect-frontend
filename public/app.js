@@ -710,7 +710,7 @@ function showResults({scroll=0,focusAction='',focusId=''}={}){
   const [best,...alternatives]=state.matches||[];
   const count=state.matches?.length||0;
   const summary='Found '+count+' '+(count===1?'match':'matches')+(state.clue?' for “'+escape(state.clue)+'”':'');
-  const engine=state.engine==='ai-catalog'?'AI-assisted search':state.engine==='offline-catalog'?'Offline catalog search':state.engine==='local-visual'?'Visual catalog search':'Catalog search';
+  const engine=state.engine==='catalog-discovery'?'Catalog discovery':state.engine==='ai-catalog'?'AI-assisted search':state.engine==='offline-catalog'?'Offline catalog search':state.engine==='local-visual'?'Visual catalog search':'Catalog search';
   const follow=state.followUp||'Add a scene, quote, or actor to narrow the results.';
   const resultCards=alternatives.length?'<section class="other-matches"><h3>Other Matches</h3><div class="other-match-grid">'+alternatives.map(title=>
     '<button type="button" class="alternate-match result-card" data-action="result-title" data-value="'+title.id+'"><img src="'+poster(title)+'" alt="" loading="lazy">'+
@@ -719,7 +719,7 @@ function showResults({scroll=0,focusAction='',focusId=''}={}){
     '<button type="button" class="button outline" data-action="result-refine">Continue with AI</button></section>';
   const bestCard=best?'<article class="best-match-card" style="--result-art:url('+artwork(best.backdrop||best.poster||best.id)+')">'+
     '<button type="button" class="best-poster" data-action="result-title" data-value="'+best.id+'" aria-label="Details for '+escape(best.title)+'"><img src="'+poster(best)+'" alt=""></button>'+
-    '<div class="best-match-content"><div class="best-match-heading"><div><small class="result-eyebrow">Best Match</small><h3>'+escape(best.title)+'</h3></div>'+confidenceBadge(best)+'</div>'+
+    '<div class="best-match-content"><div class="best-match-heading"><div><small class="result-eyebrow">'+(state.engine==='catalog-discovery'?'Suggested movie':'Best Match')+'</small><h3>'+escape(best.title)+'</h3></div>'+confidenceBadge(best)+'</div>'+
     titleMeta(best)+genreTags(best)+'<p>'+escape(best.description)+'</p>'+
     '<div class="detail-actions"><button type="button" class="button" data-action="result-title" data-value="'+best.id+'">Open Match</button>'+
     watchlistButton(best.id,'result-save')+
@@ -2494,7 +2494,9 @@ function useMode(value){
   if(name==='Voice'){
     const Speech=window.SpeechRecognition||window.webkitSpeechRecognition;
     if(Speech){
-      show('<h2>Voice search</h2><p>Speak a line, a title, or a scene clue. Review the transcription before searching.</p><button type="button" class="button" data-action="voice-listen">Start listening</button><form id="voice-clue-form"><label>Transcription<textarea name="clue" rows="3" required maxlength="1000"></textarea></label><p class="form-status" role="status"></p><button class="button">Search</button></form>');
+      show('<h2>Voice search</h2><p>Speak a line, a title, or a scene clue. Review and correct the transcription before searching.</p><label>Speech locale<select data-voice-locale><option value="en-NG">English (Nigeria)</option><option value="en-GB">English (UK)</option><option value="en-US">English (US)</option><option value="yo-NG">Yoruba (where supported)</option><option value="fr-FR">French</option><option value="es-ES">Spanish</option></select></label><button type="button" class="button" data-action="voice-listen">Start listening</button><form id="voice-clue-form"><label>Transcription<textarea name="clue" rows="3" required maxlength="1000"></textarea></label><p class="form-status" role="status"></p><button class="button">Search</button></form>');
+      const locale=modal.querySelector('[data-voice-locale]');
+      locale.value=load('voice-locale',({fr:'fr-FR',es:'es-ES'})[state.language]||({NG:'en-NG',GB:'en-GB'})[state.country]||'en-US');
       return;
     }
     if(!capabilities.search?.audio?.enabled){
@@ -2520,9 +2522,10 @@ function listenForClue(button){
   const status=modal.querySelector('.form-status');
   const field=modal.querySelector('textarea');
   voiceCapture=capture;
-  capture.lang=({en:'en-US',fr:'fr-FR',es:'es-ES'})[state.language]||'en-US';
+  capture.lang=modal.querySelector('[data-voice-locale]').value;
+  persist('voice-locale',capture.lang);
   capture.onresult=event=>{field.value=event.results[0][0].transcript;status.textContent='Review your clue, then select Search.';};
-  capture.onerror=()=>{status.textContent='Speech recognition could not hear you. You can type the clue instead.';};
+  capture.onerror=()=>{status.textContent='Try another speech locale or type the clue in the transcription box.';};
   capture.onend=()=>{if(voiceCapture===capture)voiceCapture=null;button.disabled=false;};
   try {button.disabled=true;status.textContent='Listening…';capture.start();}
   catch {voiceCapture=null;button.disabled=false;status.textContent='Speech recognition is unavailable.';}

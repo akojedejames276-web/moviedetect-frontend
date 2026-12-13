@@ -1060,3 +1060,8 @@ body:has(.cookie-preferences:not([hidden])) .back-to-top{bottom:auto;top:70px}
 .back-to-top{left:auto;right:max(20px,env(safe-area-inset-right));bottom:76px;width:44px;height:44px;padding:10px;border-radius:50%}
 
 .catalog-pagination button[hidden]{display:none}
+
+.best-match-content .detail-actions{display:flex;flex-wrap:wrap}
+.best-match-content .result-watch header{display:flex;flex-wrap:wrap}
+.best-match-content .result-watch label,.best-match-content .result-watch select{min-width:0;max-width:100%}
+.best-match-content p{overflow-wrap:anywhere}
