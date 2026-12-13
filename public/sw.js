@@ -1,4 +1,4 @@
-const cacheName='moviedetect-shell-v87';
+const cacheName='moviedetect-shell-v88';
 const assets=[
   '/','/offline.html','/startup.js','/app.js','/style.css','/info.js','/install-prompt.js','/media.js',
   '/media-index.json','/viewer-sync.js','/icon.svg','/icon.svg?v=71','/icon-192.png?v=71','/icon-512.png?v=71','/manifest.webmanifest'
@@ -51,4 +51,20 @@ self.addEventListener('fetch',event=>{
   }
   const isArtwork=url.pathname.startsWith('/art/');
   if(cacheable.has(url.pathname+url.search)||isArtwork)event.respondWith(publicAsset(request,isArtwork));
+});
+
+self.addEventListener('push',event=>{
+  if(!event.data)return;
+  let notice;
+  try{notice=event.data.json();}catch{return;}
+  if(typeof notice?.body!=='string')return;
+  const path=notice.path==='/admin/'?'/admin/':'/profile#reminders';
+  event.waitUntil(self.registration.showNotification('MovieDetectAI',{
+    body:notice.body,tag:notice.tag,icon:'/icon-192.png',data:{path}
+  }));
+});
+self.addEventListener('notificationclick',event=>{
+  event.notification.close();
+  const path=event.notification.data?.path==='/admin/'?'/admin/':'/profile#reminders';
+  event.waitUntil(self.clients.openWindow(path));
 });

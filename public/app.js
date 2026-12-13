@@ -1293,7 +1293,8 @@ function profile() {
    '<form id="reminder-settings-form" class="account-form"><label class="check-label"><input name="installmentReminders" type="checkbox" '+
     (user.installmentReminders?'checked':'')+'> Show upcoming installment reminders</label>'+
    '<div class="account-save"><button class="button outline" type="submit">Save reminders</button><p class="form-status" role="status"></p></div></form>'+
-   '<button type="button" class="button outline" data-action="enable-browser-alerts">Enable browser alerts</button>'+
+   '<button type="button" class="button outline" data-action="enable-browser-alerts">Enable browser alerts</button> '+
+   '<button type="button" class="button outline" data-action="disable-browser-alerts">Disable browser alerts</button>'+
    releaseRemindersPanel()+'</section>'+
    '<section id="billing" class="account-card profile-billing"><h2>Membership &amp; billing</h2>'+
    '<div class="account-row"><div><strong>'+escape(current)+' plan</strong><p>Pausing premium access keeps your original paid-through date.</p></div>'+
@@ -1341,19 +1342,26 @@ async function refreshNotifications(){
   main.querySelector('[data-account-notifications]')?.insertAdjacentHTML('afterend',notificationList());
   const lists=main.querySelectorAll('[data-account-notifications]');
   if(lists.length>1)lists[0].remove();
-  if(!('Notification' in window)||Notification.permission!=='granted')return;
-  const registration=await navigator.serviceWorker?.getRegistration();
-  if(!registration)return;
-  const key='seen-notifications-'+viewer;
-  const seen=new Set(load(key,[]));
-  for(const item of currentNotifications()){
-    if(seen.has(item.id))continue;
-    try{
-      await registration.showNotification('MovieDetectAI',{body:item.text,tag:item.id,icon:'/icon-192.png'});
-      seen.add(item.id);
-    }catch{}
+}
+async function changeBrowserAlerts(enable){
+  if(!('Notification' in window)||!('PushManager' in window)||!navigator.serviceWorker)
+    throw new Error('Push is unavailable in this browser. On iPhone, open the installed app.');
+  if(enable&&await Notification.requestPermission()!=='granted')throw new Error('Allow notifications in your browser settings.');
+  const registration=await navigator.serviceWorker.getRegistration();
+  if(!registration?.active)throw new Error('Reload once to finish setting up browser alerts.');
+  let subscription=await registration.pushManager.getSubscription();
+  if(!enable){
+    if(subscription){
+      await post('/api/viewer/push',{endpoint:subscription.endpoint,remove:true});
+      await subscription.unsubscribe();
+    }
+    return;
   }
-  persist(key,[...seen].slice(-100));
+  const {key}=await getJson('/api/viewer/push-key');
+  if(!key)throw new Error('Push notifications are temporarily unavailable.');
+  const bytes=Uint8Array.from(atob(key.replace(/-/g,'+').replace(/_/g,'/').padEnd(Math.ceil(key.length/4)*4,'=')),c=>c.charCodeAt(0));
+  subscription??=await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:bytes});
+  await post('/api/viewer/push',subscription.toJSON());
 }
 async function confirmReturnedPayment(){
   const params=new URLSearchParams(location.search);
@@ -2647,10 +2655,12 @@ async function loadExtendedCatalog(button){
 }
 const actions = {
   'enable-browser-alerts':async()=>{
-    if(!('Notification' in window)){announce('Browser alerts are unavailable on this device.');return;}
-    const permission=await Notification.requestPermission();
-    if(permission==='granted'){announce('Browser alerts are enabled while MovieDetectAI is open.');void refreshNotifications();}
-    else announce('Enable notifications in your browser settings to receive alerts.');
+    try{await changeBrowserAlerts(true);announce('Push notifications enabled on this device.');}
+    catch(error){announce(error.message,true);}
+  },
+  'disable-browser-alerts':async()=>{
+    try{await changeBrowserAlerts(false);announce('Push notifications disabled on this device.');}
+    catch(error){announce(error.message,true);}
   },
   'cookie-settings':()=>{const panel=cookiePanel();panel.hidden=false;panel.querySelector('button').focus();},
   'dismiss-install':dismissInstallReminder,
@@ -2713,7 +2723,7 @@ const actions = {
   settings, assistant, trailer, plans:()=>show(pricing(true),'plans'),
   'mobile-menu':()=>show('<h2>MovieDetect</h2><div class="mobile-nav-links">'+routes.map((path,i)=>'<a data-nav href="'+path+'">'+t(routeNames[i])+'</a>').join('')+
     '<button type="button" class="button outline" data-action="settings">'+t('Language and currency')+'</button>'+installButton('plain')+(state.user?'<button type="button" class="button outline" data-action="profile">Profile</button>':'<a data-nav href="/signin">Sign In</a><a data-nav href="/signup">Get Started</a>')+'</div>','drawer'), install:installApp, title:id=>detail(id), event:eventDetail,
-  signout:async()=>{try{await post('/api/auth/signout');state.user=null;state.memberships=[];state.payments=[];savePendingCheckout(null);resetViewer();if(dialog.open)dialog.close();navigate('/');}catch(error){announce(error.message);}}, close:closePanel,
+  signout:async()=>{try{await changeBrowserAlerts(false).catch(()=>{});await post('/api/auth/signout');state.user=null;state.memberships=[];state.payments=[];savePendingCheckout(null);resetViewer();if(dialog.open)dialog.close();navigate('/');}catch(error){announce(error.message);}}, close:closePanel,
   mode:useMode,'voice-listen':(_,button)=>listenForClue(button),
   'sport-highlight':(id,button)=>{
     const items=JSON.parse(button.closest('[data-sports-items]').dataset.sportsItems);
