@@ -1294,7 +1294,8 @@ function profile() {
     (user.installmentReminders?'checked':'')+'> Show upcoming installment reminders</label>'+
    '<div class="account-save"><button class="button outline" type="submit">Save reminders</button><p class="form-status" role="status"></p></div></form>'+
    '<button type="button" class="button outline" data-action="enable-browser-alerts">Enable browser alerts</button> '+
-   '<button type="button" class="button outline" data-action="disable-browser-alerts">Disable browser alerts</button>'+
+   '<button type="button" class="button outline" data-action="disable-browser-alerts">Disable browser alerts</button> '+
+   '<button type="button" class="button outline" data-action="send-push-test">Send test notification</button>'+ 
    releaseRemindersPanel()+'</section>'+
    '<section id="billing" class="account-card profile-billing"><h2>Membership &amp; billing</h2>'+
    '<div class="account-row"><div><strong>'+escape(current)+' plan</strong><p>Pausing premium access keeps your original paid-through date.</p></div>'+
@@ -1362,6 +1363,14 @@ async function changeBrowserAlerts(enable){
   const bytes=Uint8Array.from(atob(key.replace(/-/g,'+').replace(/_/g,'/').padEnd(Math.ceil(key.length/4)*4,'=')),c=>c.charCodeAt(0));
   subscription??=await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:bytes});
   await post('/api/viewer/push',subscription.toJSON());
+}
+async function sendPushTest(button){
+  button.disabled=true;
+  try{
+    const result=await post('/api/viewer/push-test',{});
+    announce(result.sent?'Test notification sent to this device.':'No active device subscription found.',!result.sent);
+  }catch(error){announce(error.message,true);}
+  finally{button.disabled=false;}
 }
 async function confirmReturnedPayment(){
   const params=new URLSearchParams(location.search);
@@ -2662,6 +2671,7 @@ const actions = {
     try{await changeBrowserAlerts(false);announce('Push notifications disabled on this device.');}
     catch(error){announce(error.message,true);}
   },
+  'send-push-test':(_,button)=>sendPushTest(button),
   'cookie-settings':()=>{const panel=cookiePanel();panel.hidden=false;panel.querySelector('button').focus();},
   'dismiss-install':dismissInstallReminder,
   'verify-email-request':(_,button)=>sendVerificationLink(button),
