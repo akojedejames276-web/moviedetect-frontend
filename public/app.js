@@ -777,7 +777,10 @@ const trendingMovies=['blade','dune','matrix','maverick','avatar','oppenheimer',
 const trendingShows=['alien-earth','knight-seven','severance','pitt','fallout','lastofus','wednesday','dragon'].map(titleById).filter(Boolean);
 const recommendedShows=['andor','shogun','arcane','dark','bear','penguin','silo','paradise'].map(titleById).filter(Boolean);
 const releaseDate=title=>title.releaseDates?.[state.country]||title.releaseDate||title.premiere||title.nextEpisode||'';
-const releaseDateLabel=date=>date?new Intl.DateTimeFormat(state.language,{dateStyle:'medium',timeZone:'UTC'}).format(new Date(date+'T00:00:00Z')):'Date pending';
+const releaseDateLabel=date=>{
+  const day=typeof date==='string'?date.slice(0,10):'';
+  return day?new Intl.DateTimeFormat(state.language,{dateStyle:'medium',timeZone:'UTC'}).format(new Date(day+'T00:00:00Z')):'Date pending';
+};
 const releaseKinds={release:'Release date',provider:'Legal provider availability',playback:'MovieDetect playback'};
 function upcomingMovies(){
   const today=new Date().toISOString().slice(0,10);
