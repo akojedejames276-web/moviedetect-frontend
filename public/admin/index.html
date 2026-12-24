@@ -7,7 +7,7 @@
 <title>MovieDetectAI Admin</title>
 <link rel="icon" href="/icon.svg?v=71">
 <link rel="stylesheet" href="/admin/dashboard.css">
-<script type="module" src="/admin/dashboard.js"></script>
+<script type="module" src="/admin/dashboard.js?v=2"></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to dashboard</a>
@@ -58,6 +58,22 @@
     <div class="actions">
       <button class="btn" type="button" data-close-plan>Cancel</button>
       <button class="btn primary" type="submit">Review change</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="payment-dialog" aria-labelledby="payment-title">
+  <h2 id="payment-title">Review offline payment</h2>
+  <p id="payment-request" class="muted"></p>
+  <form id="approve-payment">
+    <label>Confirmed receipt reference
+      <input name="reference" minlength="3" maxlength="120" required autocomplete="off" aria-describedby="confirmed-reference-help">
+    </label>
+    <p class="muted" id="confirmed-reference-help">Check the amount and use the unique reference on the bank transfer or offline receipt.</p>
+    <p class="muted">Approval starts the new plan and replaces the viewer’s current plan.</p>
+    <p id="payment-status" role="status" hidden></p>
+    <div class="actions">
+      <button class="btn" type="button" data-close-payment>Cancel</button>
+      <button class="btn primary" type="submit">Confirm payment and approve</button>
     </div>
   </form>
 </dialog>

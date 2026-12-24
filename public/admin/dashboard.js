@@ -1,6 +1,6 @@
 const views={
   overview:['Overview','Account, payment, and support activity across MovieDetect.'],
-  accounts:['Accounts','Find viewers, check email verification, and reset active sessions.'],
+  accounts:['Accounts','Review viewer accounts, email verification, and playback agreements.'],
   catalog:['Catalog','Browse titles currently known to MovieDetect.'],
   playback:['Playback & integrations','Pause source types for new playback requests and check provider configuration.'],
   billing:['Billing','Approve manual subscription requests and review payment history.'],
@@ -15,6 +15,11 @@ const toolbar=document.querySelector('#toolbar');
 const planDialog=document.querySelector('#plan-dialog');
 const planForm=planDialog.querySelector('form');
 const planStatus=planDialog.querySelector('#plan-status');
+const paymentDialog=document.querySelector('#payment-dialog');
+const paymentForm=paymentDialog.querySelector('form');
+const paymentStatus=paymentDialog.querySelector('#payment-status');
+const paymentCancel=paymentForm.querySelector('[data-close-payment]');
+const paymentSubmit=paymentForm.querySelector('button[type="submit"]');
 const plans=['Free','Movies','Live','All Access','Standard','Premium','Basic'];
 const sources={nexstream:'NexStream',vidsrc:'VidSrc',youtube:'YouTube',mp4:'MP4',webm:'WebM',hls:'HLS'};
 const escaped=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
@@ -62,10 +67,13 @@ function renderPlayback({sources:items,integrations}){
 }
 function renderRows(rows){
   if(!rows.length)return '<div class="panel muted">No results found.</div>';
-  if(view==='accounts')return table(['Name','Email','Verification','Playback agreement','Paid orders','Actions'],rows.map(item=>[
+  if(view==='accounts')return table(['Name','Email','Email verification','Account review','Playback agreement','Paid orders','Actions'],rows.map(item=>[
     escaped(item.name),escaped(item.email),badge(item.verified_at?'Verified':'Pending',item.verified_at),
+    badge(item.account_approved?'Approved':'Awaiting review',Boolean(item.account_approved)),
     item.agreement_at?badge(item.approved?'Approved':'Signed',Boolean(item.approved))+' '+escaped(date(item.agreement_at)):'Pending',
     escaped(item.paid_orders),
+    '<button class="btn" type="button" data-account-review="'+escaped(item.id)+'" data-approved="'+!item.account_approved+'">'+
+    (item.account_approved?'Reopen account review':'Approve account')+'</button> '+
     (item.agreement_at?'<button class="btn" type="button" data-review-account="'+escaped(item.id)+'" data-approved="'+!item.approved+'">'+(item.approved?'Reopen agreement':'Approve agreement')+'</button> ':'')+
     '<button class="btn" type="button" data-suspend-account="'+escaped(item.id)+'" data-suspended="'+!item.suspended+'">'+(item.suspended?'Restore account':'Suspend account')+'</button> '+
     '<button class="btn" type="button" data-edit-account="'+escaped(item.id)+'" data-name="'+escaped(item.name)+'">Edit name</button> '+
@@ -81,13 +89,14 @@ function renderRows(rows){
     const paid=Number(item.paid)>0;
     const pending=item.manual_reference&&!paid&&!item.replaced_at;
     const total=money(item.total,item.currency);
+    const plan=(plans[item.plan]||'Membership')+' · '+item.term+' mo';
     const mode=item.replaced_at?'Replaced':pending?'Awaiting review':item.manual_reference?'Manual payment':item.sandbox?'Sandbox':'Live';
     const verification=item.checkout_pending?'<button class="btn" type="button" data-verify-payment="'+escaped(item.id)+'">Verify Monnify payment</button> ':'';
     const action=pending?'<button class="btn primary" type="button" data-manual-request="'+escaped(item.id)+
-      '" data-email="'+escaped(item.email)+'" data-total="'+escaped(total)+'" data-reference="'+escaped(item.manual_reference)+'">Approve payment</button>':
+      '" data-summary="'+escaped(item.email+' · '+plan+' · '+total)+'" data-reference="'+escaped(item.manual_reference)+'">Approve payment</button>':
       paid&&!item.replaced_at?'<button class="btn" type="button" data-membership="'+escaped(item.id)+'" data-pause="'+
         !item.paused_at+'">'+(item.paused_at?'Resume':'Pause')+'</button>':'';
-    return [escaped(item.email),escaped(plans[item.plan]||'Membership')+' · '+escaped(item.term)+' mo · '+escaped(total),
+    return [escaped(item.email),escaped(plan+' · '+total),
       badge(mode,paid&&!item.replaced_at)+(item.paused_at&&!item.replaced_at?' · Paused':'')+
       '<div class="muted meta">'+escaped(item.id)+'</div>'+
       (item.manual_reference?'<div class="meta">Reference '+escaped(item.manual_reference)+'</div>':''),
@@ -175,6 +184,28 @@ planForm.addEventListener('submit',async event=>{
     if(planStatus.textContent==='Preparing plan change…')planStatus.textContent='';
   }
 });
+paymentCancel.addEventListener('click',()=>paymentDialog.close());
+paymentDialog.addEventListener('cancel',event=>{
+  if(paymentSubmit.disabled)event.preventDefault();
+});
+paymentForm.addEventListener('submit',async event=>{
+  event.preventDefault();
+  if(paymentSubmit.disabled)return;
+  const reference=paymentForm.elements.reference.value.trim();
+  paymentSubmit.disabled=paymentCancel.disabled=true;
+  paymentStatus.hidden=false;
+  paymentStatus.textContent='Approving payment…';
+  try{
+    const result=await api('manual-membership',{id:paymentForm.dataset.request,reference});
+    paymentDialog.close();
+    status.textContent='Payment approved and '+result.membership.plan+' assigned.';
+    await load();
+  }catch(error){
+    paymentStatus.textContent=error.message;
+  }finally{
+    paymentSubmit.disabled=paymentCancel.disabled=false;
+  }
+});
 main.addEventListener('submit',event=>{
   if(event.target.id!=='search')return;
   event.preventDefault();
@@ -198,15 +229,23 @@ main.addEventListener('click',async event=>{
     updatePlanFields();
     return planDialog.showModal();
   }
+  if(button.dataset.manualRequest){
+    paymentForm.dataset.request=button.dataset.manualRequest;
+    paymentForm.elements.reference.value=button.dataset.reference;
+    paymentDialog.querySelector('#payment-request').textContent=button.dataset.summary;
+    paymentStatus.textContent='';
+    paymentStatus.hidden=true;
+    return paymentDialog.showModal();
+  }
   let target,payload;
   if(button.dataset.suspendAccount){
     const suspended=button.dataset.suspended==='true';
     if(!confirm(suspended?'Suspend this account and sign out its sessions?':'Restore sign-in for this account?'))return;
     target='account-suspension';
     payload={id:Number(button.dataset.suspendAccount),suspended};
-  }else if(button.dataset.reviewAccount){
-    target='agreement-review';
-    payload={id:Number(button.dataset.reviewAccount),approved:button.dataset.approved==='true'};
+  }else if(button.dataset.accountReview||button.dataset.reviewAccount){
+    target=button.dataset.accountReview?'account-review':'agreement-review';
+    payload={id:Number(button.dataset.accountReview||button.dataset.reviewAccount),approved:button.dataset.approved==='true'};
   }else if(button.dataset.editAccount){
     const name=prompt('Update display name',button.dataset.name);
     if(!name?.trim())return;
@@ -215,11 +254,6 @@ main.addEventListener('click',async event=>{
   }else if(button.dataset.verifyPayment){
     target='verify-payment';
     payload={id:button.dataset.verifyPayment};
-  }else if(button.dataset.manualRequest){
-    if(!confirm('Confirm receipt of '+button.dataset.total+' for '+button.dataset.email+' (reference '+button.dataset.reference+
-      ') and approve their request? This replaces their current plan.'))return;
-    target='manual-membership';
-    payload={id:button.dataset.manualRequest};
   }else if(button.dataset.membership){
     const paused=button.dataset.pause==='true';
     if(!confirm(paused?'Pause this membership?':'Resume this membership?'))return;
@@ -241,7 +275,7 @@ main.addEventListener('click',async event=>{
   status.textContent='Saving…';
   try{
     await api(target,payload);
-    status.textContent='Changes saved.';
+    status.textContent=target==='account-review'?(payload.approved?'Account approved.':'Account review reopened.'):'Changes saved.';
     await load();
   }catch(error){status.textContent=error.message;}
   finally{button.disabled=false;}
