@@ -50,7 +50,8 @@
           <option value="12">Yearly</option>
         </select>
       </label>
-      <label>Payment reference <input name="reference" minlength="3" maxlength="120" required autocomplete="off"></label>
+      <label>Payment reference <input name="reference" minlength="3" maxlength="120" required autocomplete="off" aria-describedby="payment-reference-help"></label>
+      <p class="muted" id="payment-reference-help">Use the reference from the bank transfer or offline receipt. Find online Monnify payments in Billing.</p>
     </fieldset>
     <p class="muted">This replaces the viewer’s current plan. Payment history stays in Billing.</p>
     <p id="plan-status" role="status"></p>

@@ -69,7 +69,8 @@ function renderRows(rows){
     (item.agreement_at?'<button class="btn" type="button" data-review-account="'+escaped(item.id)+'" data-approved="'+!item.approved+'">'+(item.approved?'Reopen agreement':'Approve agreement')+'</button> ':'')+
     '<button class="btn" type="button" data-suspend-account="'+escaped(item.id)+'" data-suspended="'+!item.suspended+'">'+(item.suspended?'Restore account':'Suspend account')+'</button> '+
     '<button class="btn" type="button" data-edit-account="'+escaped(item.id)+'" data-name="'+escaped(item.name)+'">Edit name</button> '+
-    '<button class="btn" type="button" data-plan-account="'+escaped(item.id)+'" data-email="'+escaped(item.email)+'">Assign or change plan</button> '+
+    '<button class="btn" type="button" data-plan-account="'+escaped(item.id)+'" data-email="'+escaped(item.email)+
+    '" data-email-pending="'+!item.verified_at+'">Assign or change plan</button> '+
     '<button class="btn" type="button" data-account="'+escaped(item.id)+'">Sign out all sessions</button>'
   ]));
   if(view==='catalog')return table(['Title','Type','Year','Genre','Rating'],rows.map(item=>[
@@ -164,9 +165,9 @@ planForm.addEventListener('submit',async event=>{
       message='Confirm receipt of '+money(quote.total,quote.currency)+' for '+planForm.dataset.email+' and assign '+plans[plan]+'?';
     }
     if(!planDialog.open||!confirm(message+' This replaces their current plan.'))return;
-    await api('manual-membership',payload);
+    const result=await api('manual-membership',payload);
     planDialog.close();
-    status.textContent='Membership updated.';
+    status.textContent=result.membership?'Recorded payment and assigned '+result.membership.plan+'.':'Changed membership to Free.';
     await load();
   }catch(error){planStatus.textContent=error.message;return;}
   finally{
@@ -191,7 +192,8 @@ main.addEventListener('click',async event=>{
     planForm.reset();
     planForm.dataset.userId=button.dataset.planAccount;
     planForm.dataset.email=button.dataset.email;
-    planDialog.querySelector('#plan-viewer').textContent=button.dataset.email;
+    planDialog.querySelector('#plan-viewer').textContent=button.dataset.email+
+      (button.dataset.emailPending==='true'?' · Email verification pending':'');
     planStatus.textContent='';
     updatePlanFields();
     return planDialog.showModal();

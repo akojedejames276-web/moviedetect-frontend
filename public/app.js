@@ -2,7 +2,7 @@ import { matchCatalog } from '/api/offline-matcher.js';
 import { readPreference as load,writePreference as persist,queueProgress,pendingProgress,syncProgress } from './viewer-sync.js';
 import { matchMediaClue } from './media.js';
 import { info } from './info.js';
-const firebaseClientModule='/firebase-web.js?v=84';
+const firebaseClientModule='/firebase-web.js?v=85';
 const main = document.querySelector('#main');
 const dialog = document.querySelector('#dialog');
 const modal = document.querySelector('#dialog-body');
@@ -1631,8 +1631,10 @@ async function firebaseEmailClient(payload){
   firebaseConfigRequest??=getJson('/api/auth/firebase/config').catch(()=>{firebaseConfigRequest=null;return {};});
   const {config}=await firebaseConfigRequest;
   if(!config)return null;
-  if(payload.action==='signup'&&capabilities.humanSiteKey)
-    await post('/api/auth/signup',{humanToken:payload.humanToken,provider:'firebase'});
+  if(payload.action==='signup'){
+    const {signupProof}=await post('/api/auth/signup',{email:payload.email,humanToken:payload.humanToken,provider:'firebase'});
+    payload={...payload,signupProof};
+  }
   const {firebaseEmail}=await import(firebaseClientModule);
   return firebaseEmail(config,payload);
 }
@@ -3138,7 +3140,11 @@ document.addEventListener('submit',async event=>{
      }
      if(authResult?.verificationRequired){
        form.reset();
-       status.textContent='Check your inbox for the verification link. Once verified, sign in with the same email.';
+       const widget=form.querySelector('[data-widget-id]');
+       if(widget)window.turnstile?.reset(widget.dataset.widgetId);
+       status.textContent=authResult.verificationSent===false?
+         'Your account needs email verification. We could not send a link just now. Sign in later to request another link.':
+         'Check your inbox for the verification link. Once verified, sign in with the same email.';
        return;
      }
      if(authResult?.signedIn)state.user=(await getJson('/api/auth/me')).user;

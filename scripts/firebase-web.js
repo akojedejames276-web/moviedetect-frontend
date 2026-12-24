@@ -38,36 +38,54 @@ function authInstance(config){
   auth.useDeviceLanguage();
   return auth;
 }
-async function finishFirebase(user){
+async function finishFirebase(user,registration={}){
   const response=await fetch('/api/auth/firebase/session',{
-    method:'POST',cache:'no-store',signal:AbortSignal.timeout(15000),headers:{'Content-Type':'application/json'},body:JSON.stringify({idToken:await user.getIdToken(true)})
+    method:'POST',cache:'no-store',signal:AbortSignal.timeout(15000),headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({idToken:await user.getIdToken(true),...registration})
   });
   if(!response.ok)throw new Error((await response.json()).error||'Could not open your MovieDetectAI session.');
+  return response.json();
 }
-export async function firebaseEmail(config,{email,password,name,action}){
+const emailErrors={
+  'auth/invalid-credential':'The email or password is incorrect.',
+  'auth/invalid-email':'Enter a valid email address.',
+  'auth/email-already-in-use':'An account already uses this email. Sign in or reset your password.',
+  'auth/weak-password':'Choose a stronger password and try again.',
+  'auth/password-does-not-meet-requirements':'Choose a longer password with uppercase and lowercase letters, a number, and a symbol.',
+  'auth/too-many-requests':'Too many attempts. Try again later.',
+  'auth/network-request-failed':'Could not reach the email sign-in service. Check your connection and try again.'
+};
+export async function firebaseEmail(config,{email,password,name,action,signupProof}){
   const auth=authInstance(config);
+  const address=email.trim().toLowerCase();
   if(action==='reset'){
-    try{await sendPasswordResetEmail(auth,email.trim());}
+    try{await sendPasswordResetEmail(auth,address);}
     catch(error){if(error.code!=='auth/user-not-found')throw error;}
     return {reset:true};
   }
+  const signup=action==='signup';
   let user;
   try{
-    ({user}=await (action==='signup'?createUserWithEmailAndPassword:signInWithEmailAndPassword)(auth,email.trim(),password));
+    if(signup){
+      try{({user}=await createUserWithEmailAndPassword(auth,address,password));}
+      catch(error){
+        if(error.code!=='auth/email-already-in-use')throw error;
+        try{({user}=await signInWithEmailAndPassword(auth,address,password));}catch{throw error;}
+      }
+    }else ({user}=await signInWithEmailAndPassword(auth,address,password));
   }catch(error){
-    if(error.code==='auth/invalid-credential')throw new Error('The email or password is incorrect.');
-    if(error.code==='auth/email-already-in-use')throw new Error('An account already uses this email. Sign in or reset your password.');
-    if(error.code==='auth/too-many-requests')throw new Error('Too many attempts. Try again later.');
-    throw new Error('Email sign-in is temporarily unavailable.');
+    throw new Error(emailErrors[error.code]||(signup?'Email signup is temporarily unavailable.':'Email sign-in is temporarily unavailable.'));
   }
   try{
-    if(action==='signup'&&name?.trim())await updateProfile(user,{displayName:name.trim().slice(0,100)});
+    if(signup&&user.emailVerified)throw new Error(emailErrors['auth/email-already-in-use']);
+    if(signup&&!user.displayName&&name?.trim())await updateProfile(user,{displayName:name.trim().slice(0,100)}).catch(()=>{});
     if(!user.emailVerified){
-      await sendEmailVerification(user);
-      return {verificationRequired:true};
+      if(signup)await finishFirebase(user,{registration:true,signupProof});
+      try{await sendEmailVerification(user);}
+      catch{return {verificationRequired:true,verificationSent:false};}
+      return {verificationRequired:true,verificationSent:true};
     }
-    await finishFirebase(user);
-    return {signedIn:true};
+    return await finishFirebase(user);
   }finally{await signOut(auth);}
 }
 export function mountFirebaseAuth(container,config,onSignedIn,{allowEmail=false}={}){
