@@ -7,7 +7,7 @@
 <title>MovieDetectAI Admin</title>
 <link rel="icon" href="/icon.svg?v=71">
 <link rel="stylesheet" href="/admin/dashboard.css">
-<script type="module" src="/admin/dashboard.js?v=2"></script>
+<script type="module" src="/admin/dashboard.js?v=3"></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to dashboard</a>
@@ -64,11 +64,13 @@
 <dialog id="payment-dialog" aria-labelledby="payment-title">
   <h2 id="payment-title">Review offline payment</h2>
   <p id="payment-request" class="muted"></p>
+  <p id="submitted-reference" class="muted"></p>
   <form id="approve-payment">
-    <label>Confirmed receipt reference
-      <input name="reference" minlength="3" maxlength="120" required autocomplete="off" aria-describedby="confirmed-reference-help">
-    </label>
-    <p class="muted" id="confirmed-reference-help">Check the amount and use the unique reference on the bank transfer or offline receipt.</p>
+    <p>Confirm that you received the full amount for this request. MovieDetect generates an approval ID when the receipt reference is blank.</p>
+    <details>
+      <summary>Add a receipt reference (optional)</summary>
+      <label>Receipt reference <input name="reference" minlength="3" maxlength="120" autocomplete="off"></label>
+    </details>
     <p class="muted">Approval starts the new plan and replaces the viewer’s current plan.</p>
     <p id="payment-status" role="status" hidden></p>
     <div class="actions">

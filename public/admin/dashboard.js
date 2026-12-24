@@ -99,7 +99,7 @@ function renderRows(rows){
     return [escaped(item.email),escaped(plan+' · '+total),
       badge(mode,paid&&!item.replaced_at)+(item.paused_at&&!item.replaced_at?' · Paused':'')+
       '<div class="muted meta">'+escaped(item.id)+'</div>'+
-      (item.manual_reference?'<div class="meta">Reference '+escaped(item.manual_reference)+'</div>':''),
+      (item.manual_reference?'<div class="meta">'+(item.manual_reference.startsWith('MD-ADMIN-')?'Approval ID ':'Reference ')+escaped(item.manual_reference)+'</div>':''),
       escaped(item.payments)+' recorded'+(item.split?' · installments':''),escaped(date(item.started)),verification+action];
   }));
   return rows.map(item=>'<article class="panel"><div class="section-head"><h2>'+escaped(item.title_id||item.email||'Support message')+
@@ -196,7 +196,7 @@ paymentForm.addEventListener('submit',async event=>{
   paymentStatus.hidden=false;
   paymentStatus.textContent='Approving payment…';
   try{
-    const result=await api('manual-membership',{id:paymentForm.dataset.request,reference});
+    const result=await api('manual-membership',{id:paymentForm.dataset.request,reference:reference||undefined,confirmedOffline:true});
     paymentDialog.close();
     status.textContent='Payment approved and '+result.membership.plan+' assigned.';
     await load();
@@ -230,9 +230,11 @@ main.addEventListener('click',async event=>{
     return planDialog.showModal();
   }
   if(button.dataset.manualRequest){
+    paymentForm.reset();
+    paymentForm.querySelector('details').open=false;
     paymentForm.dataset.request=button.dataset.manualRequest;
-    paymentForm.elements.reference.value=button.dataset.reference;
     paymentDialog.querySelector('#payment-request').textContent=button.dataset.summary;
+    paymentDialog.querySelector('#submitted-reference').textContent='Viewer’s submitted reference '+button.dataset.reference;
     paymentStatus.textContent='';
     paymentStatus.hidden=true;
     return paymentDialog.showModal();
